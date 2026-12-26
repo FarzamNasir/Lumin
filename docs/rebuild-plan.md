@@ -1,0 +1,211 @@
+# Lumin rebuild plan
+
+Status: approved 27 December 2026. **Step 1 is built.** Step 2 is next.
+
+## 1. What we are building
+
+A free, ad-free AI news email. Each reader describes what they want and what they never want to see. Lumin sends a short issue at 8 am in their time zone, as often as they choose.
+
+### Decisions already made
+
+| Topic | Decision |
+|---|---|
+| Delivery time | 8 am in the reader's own time zone |
+| Frequency | Reader chooses daily, weekdays or weekly |
+| Big news | At most two short items per issue. Can be turned off. Never includes anything the reader blocked |
+| Personal news | Must pass a minimum score. No padding on quiet days |
+| Business model | Non-commercial, no ads |
+| Budget | About $5–10 a month |
+| Hosting | Vercel (website), GitHub Actions (jobs), Neon (database), Resend (email), Groq (AI) |
+
+## 2. The main idea: prepare once, deliver separately
+
+Different schedules only get complicated if each reader's email triggers its own news gathering. So Lumin runs two independent jobs.
+
+```mermaid
+flowchart LR
+    SRC["News sources"] --> C
+    subgraph Job1["Job 1: Newsroom (every 3 hours)"]
+        C["Collect new articles"] --> G["Group into stories"] --> S["Summarize and score"]
+    end
+    S --> DB[("Neon: ready-to-use stories")]
+    subgraph Job2["Job 2: Delivery (every hour)"]
+        DUE["Who is due in the next 3 hours?"] --> PICK["Pick stories for each reader"] --> CHECK["Check and render"]
+    end
+    DB --> PICK
+    CHECK -->|"send at exactly 8:00 local"| R["Resend"]
+    WEB["Website on Vercel"] <--> DB
+    R -->|"bounces and complaints"| WEB
+```
+
+- **The newsroom does not know about readers.** It keeps one shared shelf of finished stories, so each article is summarized once however many people receive it.
+- **Delivery does not know about news gathering.** It asks who is due and picks from the shelf.
+
+A new frequency later (say, twice a week) would be a new scheduling rule, not a new pipeline.
+
+## 3. How mixed schedules work
+
+### One field drives everything
+
+Every reader has a `next_send_at` time, stored in UTC. The delivery job never looks at frequencies or time zones. It only asks: whose `next_send_at` is within the next 3 hours?
+
+After an issue is created, Lumin calculates the reader's next time from their frequency, weekly day and time zone:
+
+| Reader | Next issue after Friday's |
+|---|---|
+| Daily, Karachi | Saturday 08:00 local (03:00 UTC) |
+| Daily, Kolkata | Saturday 08:00 local (02:30 UTC) |
+| Weekdays, New York | Monday 08:00 local |
+| Weekly on Sunday, Tokyo | Sunday 08:00 local (Saturday 23:00 UTC) |
+
+This calculation was tested across a US clock change and a half-hour time zone.
+
+### Arriving at exactly 8:00
+
+GitHub's hourly jobs can start late or occasionally be skipped. So Lumin prepares each issue up to 3 hours early and hands it to Resend with an exact delivery time. A late or skipped run is picked up by the next one, and the reader still gets the email at 8:00.
+
+The trade-off is that news from the last 1–3 hours before 8 am waits for the next issue.
+
+### What each frequency receives
+
+| | Daily | Weekdays | Weekly |
+|---|---|---|---|
+| Arrives | Every day | Monday to Friday | One chosen day, Sunday by default |
+| Covers | Since their last issue | Since their last issue, so Monday includes the weekend | Since their last issue, about 7 days |
+| Big news | Up to 2 | Up to 2 | Up to 2, the biggest of the week |
+| Personal stories | Up to 6 | Up to 6 (8 on Monday) | Up to 10 |
+| Favours | Newest and relevant | Newest and relevant | Most important of the week, less weight on newness |
+
+Every issue covers the time **since that reader's last issue was prepared**, rather than a fixed 24 hours. That is what makes one method work for every schedule. Counting from preparation, not arrival, means stories found in the hours between are never lost.
+
+### Edge cases
+
+| Situation | What happens |
+|---|---|
+| New reader | First issue the next morning, whatever their frequency, so weekly readers don't wait days. Then their normal schedule. A weekly reader's second issue comes at least three days later, so it is never nearly empty |
+| Changes frequency, day or time zone | `next_send_at` is recalculated immediately, with at least 12 hours between issues |
+| Unsubscribes while an issue is waiting | The waiting email is cancelled at Resend |
+| Nothing passes the quality bar | No email that day. Good stories carry over. After three skipped issues in a row, a short note suggests widening their interests |
+| A story develops over several days | A weekly reader gets one up-to-date entry. A daily reader sees it again only if there is a major new development |
+| Same job runs twice | The database allows one issue per reader per slot, and Resend ignores repeated requests for the same issue, so there are no duplicates |
+| One reader's issue fails | It is retried on the next run. Everyone else is unaffected |
+| Long outage | Issues more than 6 hours late are skipped for daily and weekday readers and still sent for weekly readers |
+
+## 4. How stories are prepared
+
+1. **Collect** from every source, with retries. Record when Lumin first saw each article, because some feeds print wrong or date-only times.
+2. **Group** reports of the same event. A small free model finds likely matches, and the AI confirms them.
+3. **Summarize** each story once from the article's own text. If the text can't be read, show the original headline and link, with no AI summary.
+4. **Score** each story for importance using impact, source quality, how many outlets covered it, and community votes. No single signal decides.
+5. **Tag** topics, companies, type of news and technical level, which makes filtering per reader cheap.
+
+**Evidence so far.** Asking the AI to group 191 headlines in one go missed Mistral 5 and Gemini Titanium. The similarity model put both among its top four matches, and all four were correct. Lower down it also produced wrong matches, which is why the AI makes the final call.
+
+### Sources
+
+| Group | Sources | Tested 27 December |
+|---|---|---|
+| Labs | OpenAI, Anthropic (own sitemap), Google DeepMind, Google AI, Google Research, Mistral, Meta Newsroom, Microsoft Research, NVIDIA, Hugging Face | Working |
+| Journalism | TechCrunch, The Verge, Ars Technica, Wired, MIT Technology Review, The Decoder, Techmeme, IEEE Spectrum | Working |
+| Experts | Simon Willison, Latent Space, Import AI, Interconnects | Working |
+| Research | Hugging Face Daily Papers, BAIR, Alignment Forum | Working |
+| Video | The four existing YouTube channels, using descriptions when transcripts are blocked | Working on 18 December |
+| Signal only | Hacker News votes | Working |
+| Left out | VentureBeat, The Guardian, MarkTechPost, The Robot Report, the old Meta feed | Blocked or out of date |
+
+These were tested from a home connection. Some sites may treat GitHub's servers differently, so step 2 re-tests them there.
+
+## 5. How stories are matched to a reader
+
+**At signup**, the reader writes what they want and what they never want, or picks from topic suggestions. Lumin shows what it understood ("You want… You'll never see…") with a few recent matching stories, and they can correct it before subscribing.
+
+**For each issue:**
+
+1. Remove everything already sent to them and everything they blocked.
+2. Rank the remaining stories by match and importance, without AI calls.
+3. Make one AI call that compares the best 25 or so with their own description and drops weak matches.
+4. Add up to two big stories, unless they turned this off.
+5. Give each story a one-line reason, and "more like this" and "less like this" links.
+
+**Blocking.** Blocked companies and keywords are matched exactly, so they are reliable. Blocked topics need the AI's judgement, which will be very good but not perfect. "Less like this" lets readers correct mistakes.
+
+## 6. Database
+
+| Table | Holds |
+|---|---|
+| `sources` | Feed address, type, trust level, last success, failure count |
+| `articles` | Raw items: link, title, text, first seen, linked story |
+| `stories` | One row per event: headline, summary, tags, importance, similarity data |
+| `subscribers` | Email, name, status, time zone, **frequency, weekly day, next_send_at, covered_until**, secure tokens |
+| `preferences` | Description, topics, news types, companies, blocked items, reading level, big-news switch |
+| `issues` | One row per reader per slot: status, Resend ID, delivery time |
+| `issue_stories` | Which stories were in which issue. Prevents repeats |
+| `feedback` | More/less like this |
+| `usage_log` | Emails and AI calls used, for staying inside limits |
+| `job_runs` | What each job did, and errors |
+
+Article text is deleted after 30 days to stay within Neon's 1 GB. Summaries are kept.
+
+## 7. Limits and cost
+
+### Email
+
+Resend's free plan allows **100 emails a day and 3,000 a month**. Mixed frequencies help, because not everyone receives an email every day. Keeping 10 a day spare for confirmations leaves 90 for issues:
+
+| Example mix | Busiest day | Emails a month | People |
+|---|---|---|---|
+| Everyone daily | 90 | about 2,740 | 90 |
+| 40 daily, 50 weekdays, 50 weekly (Sunday) | 90 | about 2,520 | **140** |
+
+Sunday is the default weekly day because weekday readers get nothing then. When the plan is nearly full, new signups join a waitlist instead of silently failing.
+
+### AI
+
+One AI call per issue plus the shared newsroom work. The free Groq tier should cover roughly **25 issues a day**. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
+
+### Total
+
+About **$1 a month** (the domain) at launch, and roughly **$4–7 a month** at around 140 readers.
+
+## 8. Privacy and security
+
+- **The GitHub repository is public, and so are its job logs.** The current code writes names and emails to its logs. The new code logs only internal IDs, and keys are kept in GitHub's encrypted secrets. Database error messages can repeat an email address, so jobs log only the name of the rule that failed.
+- User text is escaped everywhere it appears.
+- Signup has rate limits and a Cloudflare bot check. Confirmation links expire after 48 hours.
+- Previews have a daily cap, so nobody can use up the AI allowance that issues need.
+- Unsubscribing takes one click. Bounces and complaints stop future emails automatically.
+- Feedback and confirmation links need a button press, because email scanners open links on their own.
+
+## 9. Build steps
+
+Each step ends with something you can check.
+
+| Step | Work | Done when |
+|---|---|---|
+| **1. Foundation** | Clean project layout, new database with migrations, fixed dependency versions, schedule calculator, automated tests on every change | Tests pass, including clock changes, half-hour zones and all three frequencies |
+| **2. Newsroom** | New sources, grouping, summaries, importance scores, run on GitHub every 3 hours | A week of real news is on the shelf, and at least 9 of 10 known major stories were caught |
+| **3. Matching** | Interest descriptions, blocking, ranking, big-news rule | Five invented readers get issues you agree are relevant, and blocked keywords never appear |
+| **4. Delivery** | Hourly job, issue building, exact-time sending, retries, cancelling, updated email design | You receive correct daily, weekday and weekly test issues, and running a job twice sends nothing extra |
+| **5. Website** | Signup with preview, frequency and time-zone choice, preferences page, security | A new person can sign up, confirm, change frequency and unsubscribe without help |
+| **6. Launch** | Go live on luminnews.dev, failure alerts, trial with friends | Seven days without a missed or duplicate issue |
+| **7. Polish** | Landing page design, speed, archive page, reading feedback | You are happy to share it publicly |
+
+### Kept and removed
+
+- **Kept in `legacy/` until reused:** the email template, the feed-reading base code, retry logic, the confirm and manage flow, and the site's look.
+- **Removed:** Gmail sending, the Render files, the hard-coded personal profile, the `--reset` command that wipes the database, and the single all-in-one script.
+
+## 10. Still to confirm
+
+- Groq's current price, on the account's billing page.
+- Whether all sources and YouTube transcripts work from GitHub's servers (step 2).
+- GitHub switches off scheduled jobs in public repositories after 60 days without activity. Step 6 adds an alert that doesn't depend on GitHub.
+
+## 11. Easy to change
+
+These are my suggested defaults:
+
+1. Weekly issues arrive on **Sunday** unless the reader picks another day.
+2. Story limits: **6** daily, **8** on Monday for weekday readers, **10** weekly.
+3. On a day with nothing good enough, **no email** is sent.
+4. Every new reader gets their **first issue the next morning**.
