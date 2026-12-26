@@ -14,3 +14,7 @@ wheels/
 
 # Figma exports (design integrated into app/static/)
 Replicate Landing Page Design/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/

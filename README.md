@@ -1,108 +1,49 @@
-# Lumin: AI News Aggregator
+# Lumin
 
-An automated pipeline and web platform that scrapes AI news from top research sources, generates LLM-powered summaries, and delivers personalized daily email digests tailored to each user's specific domains of interest.
+A free, ad-free AI news email. You describe what you want to read about and what you never want to see, and Lumin sends you a short issue at 8 am in your time zone: daily, on weekdays or weekly.
 
-🔗 **Live Project:** [lumin-ai-news.onrender.com](https://lumin-ai-news.onrender.com/)
+> **Lumin is being rebuilt.** The first version is offline. Progress and design are in the [rebuild plan](docs/rebuild-plan.md).
 
----
+## How it works
 
-## What it is
+Two jobs share one database:
 
-AI moves fast. Between new arXiv papers, blog posts from major labs, and daily YouTube breakdowns, keeping up is a full-time job. 
+1. **Newsroom** (every 3 hours) collects articles, groups reports of the same event, then summarizes and scores each story once.
+2. **Delivery** (every hour) finds readers whose next issue is due, picks stories for each of them, and schedules the email for exactly 8 am their time.
 
-**Lumin** solves this by:
-1. **Scraping** the most important AI sources daily (YouTube, OpenAI, Anthropic, Meta, Hugging Face, arXiv).
-2. **Summarizing** every piece of content using fast LLMs (Groq / Llama 3.3).
-3. **Curating** articles uniquely for each user based on their chosen domains.
-4. **Delivering** a beautiful, personalized HTML email digest straight to your inbox.
+Each reader has one `next_send_at` time, so all frequencies and time zones go through the same code.
 
-No accounts to manage. Users just pick their domains, enter their email, and receive their curated news.
+## Project layout
 
-## Architecture
+| Path | Contents |
+|---|---|
+| `lumin/schedule.py` | When each issue is due and what period it covers |
+| `lumin/db/` | Database tables and connections |
+| `lumin/config.py` | Settings |
+| `migrations/` | Database changes, in order |
+| `tests/` | Automated tests |
+| `legacy/` | Parts of the first version waiting to be reused |
 
-```mermaid
-flowchart LR
-    subgraph Sources
-        YT["🎬 YouTube Channels"]
-        BL["📝 AI Labs\n(OpenAI, Meta, Anthropic, HF)"]
-        AX["📄 arXiv Papers"]
-    end
+## Development
 
-    subgraph Pipeline (Cron Job)
-        S["⛏️ Scraper\nFetch & Deduplicate"]
-        D["🧠 Digest Agent\nLlama 3.3 70B\nSummarization"]
-        C["🎯 Curator Agent\nLlama 3.3 70B\nRelevance Scoring"]
-        E["✉️ Email Agent\nPersonalized Intro + Render"]
-    end
-    
-    subgraph Web App (FastAPI)
-        UI["🌐 Landing Page\nSubscribe & Manage"]
-    end
+You need [uv](https://docs.astral.sh/uv/). It installs the right Python version and everything else.
 
-    DB[("🗄️ PostgreSQL\narticles, users, digests")]
-    SMTP["📬 Gmail SMTP\nHTML Email Delivery"]
-
-    YT & BL & AX --> S
-    S --> DB
-    DB --> D
-    D --> DB
-    UI <--> DB
-    DB --> C
-    C --> E
-    E --> SMTP
+```sh
+uv sync                        # install
+uv run pytest                  # run the tests, no database setup needed
+uv run ruff check .            # check the code
 ```
 
-### The Pipeline
-1. **Scrape**: Fetches recent content across multiple sources. Parses RSS, extracts YouTube transcripts, and deduplicates URLs.
-2. **Digest**: Uses **Groq (Llama-3.3-70b-versatile)** via structured outputs to generate concise, standardized titles and 2-3 sentence summaries for every article.
-3. **Curate**: Fetches all active subscribers. For each user, the LLM batch-scores (1-10) all new articles against their specific domains and custom notes.
-4. **Deliver**: The top articles are selected, the LLM writes a personalized greeting, and the system renders a monochromatic, responsive HTML email.
+The tests start their own temporary Postgres and never touch your real database.
 
-## Tech Stack
+To use a real database, copy `.env.example` to `.env`, fill in `DATABASE_URL`, then run:
 
-| Component | Technology |
-| :--- | :--- |
-| **Language** | Python 3.12 |
-| **Package Manager** | uv |
-| **Web Framework** | FastAPI (with Uvicorn) |
-| **Frontend** | Vanilla HTML/CSS/JS + GSAP Animations (Glassmorphism design) |
-| **Database** | PostgreSQL 16 + SQLAlchemy ORM |
-| **LLM Provider** | Groq (Llama 3.3 70B) — chosen for blazing-fast batch inference |
-| **HTTP Client** | httpx |
-| **Email** | smtplib + email.mime (Gmail SMTP) |
-| **Infrastructure**| Render (Web Service + Cron Job + Managed DB) |
-
-## Repository Structure
-
-```text
-app/
-├── api/                   # FastAPI application & routes
-│   └── main.py            # Entrypoint for the web server
-├── static/                # Frontend assets (HTML, CSS, JS)
-├── config.py              # Environment and source configurations
-├── runner.py              # Cron job pipeline orchestrator
-├── scrapers/
-│   ├── base.py            # Base RSS scraper logic
-│   ├── youtube.py         # YouTube RSS + transcripts
-│   ├── arxiv_scraper.py   # arXiv cs.AI, cs.LG, cs.CL
-│   ├── huggingface_blog.py# Hugging Face RSS
-│   ├── meta_blog.py       # Meta AI RSS
-│   └── ...                # OpenAI, Anthropic
-├── database/
-│   ├── models.py          # SQLAlchemy models (Article, Digest, Subscriber)
-│   ├── connection.py      # DB engine
-│   └── repository.py      # CRUD operations
-└── agent/
-    ├── summarizer.py      # Article summarization agent
-    ├── curator.py         # Relevance scoring agent
-    ├── email_agent.py     # Intro generation
-    └── email_sender.py    # HTML rendering and SMTP delivery
+```sh
+uv run alembic upgrade head    # create or update the tables
 ```
 
-## Deployment
-Lumin is fully deployed on Render using a declarative `render.yaml` blueprint.
+After changing `lumin/db/models.py`, create a migration and read it before using it:
 
-The infrastructure consists of three components:
-1. **news-aggregator-db**: A managed PostgreSQL instance.
-2. **lumin-ai-news**: A FastAPI web service hosting the frontend UI and subscription APIs.
-3. **ai-news-digest**: A background cron job that wakes up daily, runs the scraping/curation pipeline (`uv run python -m app.runner`), sends the emails, and spins back down.
+```sh
+uv run alembic revision --autogenerate -m "what changed"
+```
