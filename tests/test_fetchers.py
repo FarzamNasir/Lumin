@@ -146,7 +146,10 @@ def test_only_popular_papers_are_kept():
             }
         }
 
-    [found] = read("hf_papers", json.dumps([paper("2612.1", 200), paper("2612.2", 3)]))
+    popular = paper("2612.1", 200) | {"organization": {"fullname": "Acme Lab"}}
+    [found] = read("hf_papers", json.dumps([popular, paper("2612.2", 3)]))
+    assert found.body == "A paper from Acme Lab. We show that"
+    assert found.description == "We show that"
     assert found.url == "https://arxiv.org/abs/2612.1"
     assert found.title == "Paper 2612.1"
     assert found.votes == 200

@@ -70,8 +70,8 @@ def summary(number, headline="OpenAI released GPT-6.3", **changes):
 
 
 DRAFTS = [
-    Draft(id=70, title="About cats", description="", sources="Blog", body="Cats are nice."),
-    Draft(id=1, title="GPT-6.3", description="", sources="OpenAI", body=SOURCE),
+    Draft(id=70, title="About cats", description="", body="Cats are nice.", outlets=("Blog",)),
+    Draft(id=1, title="GPT-6.3", description="", body=SOURCE, labs=("OpenAI",)),
 ]
 
 
@@ -111,6 +111,34 @@ def test_judgements_are_kept_within_the_known_values():
     assert result[1].companies == ["OpenAI"]
 
 
+class Listening(Scripted):
+    def ask(self, purpose, instructions, content, answer, max_output):
+        self.content = content
+        return super().ask(purpose, instructions, content, answer, max_output)
+
+
+def test_an_outlet_is_not_credited_with_the_work():
+    """A real mistake: papers listed by Hugging Face were called Hugging Face's releases."""
+    paper = Draft(
+        id=1, title="Agent-Nova", description="", body="We introduce Agent-Nova.", outlets=("Hub",)
+    )
+    wrong = summary(1, "Hub releases Agent-Nova", summary="It is new.")
+    also_wrong = summary(1, "A new agent", summary="The new agent from Hub is out.")
+    right = summary(1, "Researchers introduce Agent-Nova", summary="It is new.")
+    assert editor.summarize([paper], Scripted({"stories": [wrong | also_wrong]})) == {}
+    llm = Listening({"stories": [right]})
+    assert set(editor.summarize([paper], llm)) == {1}
+    assert "Published on: Hub" in llm.content
+    assert "Announced by" not in llm.content
+
+
+def test_a_lab_is_credited_with_its_own_work():
+    post = Draft(id=1, title="Meet Nova", description="", body="Our new model.", labs=("Acme",))
+    llm = Listening({"stories": [summary(1, "A model from Acme", summary="Acme made it.")]})
+    assert set(editor.summarize([post], llm)) == {1}
+    assert "Announced by: Acme" in llm.content
+
+
 # ── Scoring ─────────────────────────────────────────────────────────────────
 
 LAB = Report("openai", SourceKind.LAB, 5)
@@ -145,3 +173,30 @@ def test_scores_stay_between_0_and_100():
     everything = [LAB, *PRESS, Report("techmeme", SourceKind.JOURNALISM, 5, 10**6)]
     assert importance(10, everything) == 100
     assert importance(1, [Report("channel", SourceKind.VIDEO, 2)]) >= 0
+
+
+# ── Who a story is about ────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("title", "outlets", "companies", "kept"),
+    [
+        ("A new robot", ("The Verge",), ["The Verge", "Acme"], ["Acme"]),
+        ("The Verge is sold", ("The Verge",), ["The Verge"], ["The Verge"]),
+        ("GPT-6.3 is here", (), ["OpenAI"], ["OpenAI"]),
+        ("A new robot", ("TechCrunch AI",), ["Techcrunch AI", " "], []),
+    ],
+)
+def test_the_publisher_is_not_the_subject(title, outlets, companies, kept):
+    answer = {
+        "number": 1,
+        "about_ai": True,
+        "impact": 5,
+        "news_type": "launch",
+        "topics": [],
+        "companies": companies,
+        "technical": False,
+    }
+    draft = Draft(id=9, title=title, description="", outlets=outlets)
+    judged = editor.judge([draft], Scripted({"stories": [answer]}))
+    assert judged[9].companies == kept

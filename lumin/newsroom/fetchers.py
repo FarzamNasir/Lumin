@@ -150,12 +150,14 @@ def hf_papers(request: Request) -> list[Found]:
         if votes < MIN_PAPER_VOTES:
             continue
         abstract = " ".join((paper.get("summary") or "").split())
+        organization = (item.get("organization") or paper.get("organization") or {}).get("fullname")
+        credit = f"A paper from {organization}. " if organization else ""
         found.append(
             Found(
                 url=f"https://arxiv.org/abs/{paper['id']}",
                 title=" ".join(paper["title"].split()),
                 description=abstract[:DESCRIPTION_CHARS],
-                body=abstract or None,
+                body=credit + abstract if abstract else None,
                 published_at=_parse_date(paper.get("submittedOnDailyAt") or paper["publishedAt"]),
                 votes=votes,
             )

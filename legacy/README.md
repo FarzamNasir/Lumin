@@ -5,7 +5,7 @@ Each one moves into `lumin/` in the step shown, and this folder is then deleted.
 
 | Folder | Used in |
 |---|---|
-| `agent/` (matching prompts, email template) | Steps 3 and 4 |
+| `agent/` (email writing, template and sending) | Step 4, delivery |
 | `api/`, `static/` | Step 5, website |
 
-The parts that were removed (`runner.py`, the old database code, the scrapers, the summarizer, the Render files) are in git history.
+The parts that were removed (`runner.py`, the old database code, the scrapers, the summarizer, the curator, the Render files) are in git history.

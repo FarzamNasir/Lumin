@@ -57,7 +57,7 @@ SOURCES = [
     SourceSpec("import-ai", "Import AI", EXPERT, 4, "https://importai.substack.com/feed"),
     SourceSpec("interconnects", "Interconnects", EXPERT, 4, "https://www.interconnects.ai/feed"),
     # Research
-    SourceSpec("hf-papers", "Hugging Face Daily Papers", RESEARCH, 3, "https://huggingface.co/api/daily_papers?limit=100", "hf_papers"),
+    SourceSpec("hf-papers", "arXiv", RESEARCH, 3, "https://huggingface.co/api/daily_papers?limit=100", "hf_papers"),
     SourceSpec("bair", "Berkeley AI Research", RESEARCH, 4, "https://bair.berkeley.edu/blog/feed.xml"),
     SourceSpec("alignment-forum", "Alignment Forum", RESEARCH, 3, "https://www.alignmentforum.org/feed.xml"),
     # Video

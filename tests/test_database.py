@@ -102,6 +102,27 @@ def test_migrations_can_be_undone_and_redone(fresh_database):
     engine.dispose()
 
 
+def test_stories_from_before_matching_get_a_time(fresh_database):
+    """Real stories already exist when this update reaches the live database."""
+    url = fresh_database("older")
+    config = alembic_config(url)
+    engine = make_engine(url)
+    command.upgrade(config, "0002")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO stories (headline, url, status, importance, first_seen_at) VALUES "
+                "('kept', 'https://x.test/a', 'ready', 50, '2026-12-20T00:00Z'), "
+                "('waiting', 'https://x.test/b', 'new', NULL, '2026-12-20T00:00Z')"
+            )
+        )
+    command.upgrade(config, "head")
+    with engine.connect() as connection:
+        times = dict(connection.execute(text("SELECT headline, ready_at FROM stories")).all())
+    engine.dispose()
+    assert times == {"kept": datetime(2026, 12, 20, tzinfo=UTC), "waiting": None}
+
+
 # ── Readers ─────────────────────────────────────────────────────────────────
 
 
@@ -217,7 +238,12 @@ def test_deleting_a_reader_removes_their_history(session):
 
 def test_a_story_needs_a_score_before_it_can_be_sent(session):
     with refused("ready_has_importance"):
-        add_story(session, status=StoryStatus.READY)
+        add_story(session, status=StoryStatus.READY, ready_at=SLOT)
+
+
+def test_a_ready_story_has_a_time(session):
+    with refused("ready_has_time"):
+        add_story(session, status=StoryStatus.READY, importance=50)
 
 
 def add_source(session, slug) -> Source:

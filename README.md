@@ -18,6 +18,7 @@ Each reader has one `next_send_at` time, so all frequencies and time zones go th
 | Path | Contents |
 |---|---|
 | `lumin/newsroom/` | Collects, groups, judges and summarizes the news |
+| `lumin/matching/` | Reads what a reader wants, blocks what they don't, and picks their stories |
 | `lumin/schedule.py` | When each issue is due and what period it covers |
 | `lumin/db/` | Database tables and connections |
 | `lumin/llm.py` | The AI client, which keeps within Groq's free limits |
@@ -45,6 +46,13 @@ To use a real database, copy `.env.example` to `.env`, fill in `DATABASE_URL` an
 uv run python -m lumin.db               # create or update the tables
 uv run python -m lumin.newsroom         # collect and prepare the news once
 uv run python -m lumin.newsroom report  # only show the best recent stories
+```
+
+Once there are stories, you can preview an issue for any description. It sends nothing:
+
+```sh
+uv run python -m lumin.matching "new models and AI research" --avoid "crypto"
+uv run python -m lumin.matching "AI in schools, nothing technical" --weekly
 ```
 
 Every scheduled run also shows this report on its page, under **Actions > Newsroom** on GitHub.

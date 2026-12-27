@@ -210,6 +210,7 @@ def test_a_story_goes_from_feeds_to_the_shelf(sessions, web):
     assert story.topics == ["language-models"]
     assert story.importance > 6 * 7.5
     assert story.embedding is not None
+    assert story.ready_at == NOW
     assert (stats["articles"], stats["new_stories"], stats["joined"]) == (2, 1, 1)
     assert stats["voted"] == 1
 
@@ -219,6 +220,15 @@ def test_a_story_goes_from_feeds_to_the_shelf(sessions, web):
         assert run_record.stats["summarized"] == 1
         purposes = set(session.scalars(select(Usage.purpose)))
         assert purposes == {"grouping", "triage", "summary"}
+
+
+def test_the_ai_is_told_who_did_it_and_who_only_reported_it(sessions, web):
+    web.publish("press", "gpt", "OpenAI releases new model for everyone", hours_ago=2)
+    web.publish("lab", "gpt", "OpenAI releases new model", hours_ago=1)
+    ai = FakeAI()
+    run(sessions, web, ai)
+    summarized = next(content for purpose, content in ai.seen if purpose == "summary")
+    assert "Announced by: The Lab\nPublished on: The Press" in summarized
 
 
 def test_a_second_run_changes_nothing_and_costs_nothing(sessions, web):
@@ -301,6 +311,7 @@ def test_a_major_development_reopens_the_story_with_new_coverage_only(sessions, 
     assert stats["developments"] == 1
     assert after.revision == 2
     assert after.first_seen_at > before.first_seen_at
+    assert after.ready_at > before.ready_at  # so readers' next issue includes it
     assert after.url == "https://press.test/recall"
     summarized = next(content for purpose, content in ai.seen if purpose == "summary")
     assert "withdraws" in summarized
