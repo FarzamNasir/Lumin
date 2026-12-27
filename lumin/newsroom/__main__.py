@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from lumin.config import get_settings
+from lumin.db.runs import AlreadyRunning, JobFailed
 from lumin.db.session import new_session
 from lumin.llm import LLM
 from lumin.logs import safe_error, setup_logging
@@ -36,9 +37,9 @@ def _run() -> bool:
         return False
     try:
         stats = job.run(new_session, LLM(key, settings.llm_model, max_calls=job.MAX_CALLS_PER_RUN))
-    except job.AlreadyRunning:
+    except AlreadyRunning:
         log.info("Another run is in progress, so there is nothing to do")
-    except job.JobFailed as problem:
+    except JobFailed as problem:
         log.error("Finished with a problem: %s", problem)
         return False
     else:

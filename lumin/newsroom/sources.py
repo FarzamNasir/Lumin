@@ -54,7 +54,7 @@ SOURCES = [
     # Experts
     SourceSpec("simon-willison", "Simon Willison", EXPERT, 4, "https://simonwillison.net/atom/everything/"),
     SourceSpec("latent-space", "Latent Space", EXPERT, 4, "https://www.latent.space/feed"),
-    SourceSpec("import-ai", "Import AI", EXPERT, 4, "https://importai.substack.com/feed"),
+    SourceSpec("import-ai", "Import AI", EXPERT, 4, "https://jack-clark.net/feed/"),
     SourceSpec("interconnects", "Interconnects", EXPERT, 4, "https://www.interconnects.ai/feed"),
     # Research
     SourceSpec("hf-papers", "arXiv", RESEARCH, 3, "https://huggingface.co/api/daily_papers?limit=100", "hf_papers"),

@@ -29,6 +29,9 @@ SHORTLIST = 25
 TOP_NEWS = 5  # always shown to the AI, whatever the reader likes
 MIN_FIT = 6  # out of 10, from the AI
 MIN_MATCH_WITHOUT_AI = 70  # out of 100, stricter because nothing double-checks it
+# Broad wishes, such as "AI safety", never match that closely. For those, the story has to
+# be about a chosen topic and at least this important.
+MIN_IMPORTANCE_WITHOUT_AI = 45
 
 # In a test on real stories, unrelated ones scored up to 0.78 and a real match 0.92.
 UNRELATED, SAME_SUBJECT = 0.62, 0.82
@@ -193,9 +196,18 @@ def rate(stories: Sequence[Candidate], profile: Profile, llm: LLM) -> dict[int, 
 
 
 def pick(
-    stories: Sequence[Candidate], profile: Profile, period: Period, llm: LLM | None
+    stories: Sequence[Candidate],
+    profile: Profile,
+    period: Period,
+    llm: LLM | None,
+    *,
+    must_use_ai: bool = False,
 ) -> list[Pick]:
-    """The stories for one issue: personal ones first, then big news. May be empty."""
+    """The stories for one issue: personal ones first, then big news. May be empty.
+
+    With `must_use_ai`, an AI problem is raised instead of using the simpler ranking, so
+    the caller can decide whether to wait.
+    """
     allowed = [story for story in stories if not is_blocked(story, profile)]
     ranked = shortlist(rank(allowed, profile, period))
     if not ranked:
@@ -206,13 +218,15 @@ def pick(
         try:
             ratings = rate([item.story for item in ranked], profile, llm)
         except (LLMUnavailable, UnusableAnswer) as problem:
+            if must_use_ai:
+                raise
             log.warning("Choosing stories without the AI (%s)", type(problem).__name__)
 
     if ratings is None:
         good = [
             (item.rank, item.story, _plain_reason(item.story, profile))
             for item in ranked
-            if item.match >= MIN_MATCH_WITHOUT_AI or (profile.is_open and item.story.is_big)
+            if item.match >= MIN_MATCH_WITHOUT_AI or _is_safe_guess(item.story, profile)
         ]
         # The settings can miss part of what a reader wrote under "avoid", and nothing
         # else checks it now. So these readers get no stories they didn't ask for.
@@ -242,6 +256,11 @@ def pick(
             if not _repeats(story, [*chosen, *(item.story for item in big)]):
                 big.append(Pick(story, Section.BIG_NEWS, story.importance, "Big news in AI"))
     return [*personal, *big]
+
+
+def _is_safe_guess(story: Candidate, profile: Profile) -> bool:
+    on_topic = profile.is_open or bool(set(story.topics) & set(profile.topics))
+    return on_topic and story.importance >= MIN_IMPORTANCE_WITHOUT_AI and not profile.avoids
 
 
 def _wish(number: int, profile: Profile) -> str:

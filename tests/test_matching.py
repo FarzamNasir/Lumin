@@ -515,13 +515,18 @@ def test_readers_still_get_clear_matches_without_the_ai(llm):
     stories = [
         story(1, "Clear", topics=("chips",), embedding=direction(0, 0.8)),
         story(2, "Followed", topics=("chips",), companies=("Nvidia",)),
-        story(3, "Only the topic", topics=("chips",)),
-        story(6, "Loosely related", topics=("chips",), embedding=direction(0, 0.69)),
+        story(3, "Only the topic", importance=44, topics=("chips",)),
+        story(6, "Loosely", importance=44, topics=("chips",), embedding=direction(0, 0.69)),
+        story(7, "Important and on topic", importance=45, topics=("chips",)),
         story(4, "Unrelated"),
         story(5, "Huge", importance=90),
     ]
     picks = pick(stories, profile, DAILY, llm)
-    assert set(headlines(picks, Section.PERSONAL)) == {"Clear", "Followed"}
+    assert set(headlines(picks, Section.PERSONAL)) == {
+        "Clear",
+        "Followed",
+        "Important and on topic",
+    }
     assert headlines(picks, Section.BIG_NEWS) == ["Huge"]
     reasons = {item.story.headline: item.reason for item in picks}
     assert reasons["Clear"] == "You're interested in Chips and data centers"
@@ -535,7 +540,7 @@ def test_without_the_ai_careful_readers_get_no_uninvited_stories():
 
 
 def test_a_reader_without_wishes_gets_the_most_important_news():
-    stories = [*BIG, story(9, "Small")]
+    stories = [*BIG, story(9, "Small", importance=44)]
     assert headlines(pick(stories, Profile(), DAILY, None)) == ["Big 3", "Big 2", "Big 1", "Big 0"]
 
 

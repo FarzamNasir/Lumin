@@ -1,0 +1,40 @@
+# Prepares issues that are due in the next three hours and schedules them at Resend.
+# The run's page shows only totals, because it is public.
+name: Delivery
+
+on:
+  schedule:
+    - cron: "53 * * * *" # a backup, because GitHub often starts late. See timer/README.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery
+  cancel-in-progress: false
+
+jobs:
+  delivery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.models
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/cache@v6
+        with:
+          path: .models
+          key: bge-small-en-v1.5
+      - run: uv sync --locked --no-dev
+      - name: Send the issues that are due
+        run: uv run --no-sync python -m lumin.delivery
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}

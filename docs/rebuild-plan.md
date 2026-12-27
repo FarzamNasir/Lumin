@@ -1,6 +1,6 @@
 # Lumin rebuild plan
 
-Status: approved 27 December 2026. **Steps 1 and 2 are built.** Step 2 is finished once a week of real news has been checked. Step 3 is next.
+Status: approved 27 December 2026. **Steps 1 to 4 are built.** Step 2 is finished once a week of real news has been checked, and step 4 once real test issues have arrived. Step 5 is next.
 
 ## 1. What we are building
 
@@ -62,7 +62,7 @@ This calculation was tested across a US clock change and a half-hour time zone.
 
 ### Arriving at exactly 8:00
 
-GitHub's hourly jobs can start late or occasionally be skipped. So Lumin prepares each issue up to 3 hours early and hands it to Resend with an exact delivery time. A late or skipped run is picked up by the next one, and the reader still gets the email at 8:00.
+GitHub's hourly jobs can start hours late or be skipped. So a small timer on Cloudflare starts them, and GitHub's own schedule is only a backup. Lumin also prepares each issue up to 3 hours early and hands it to Resend with an exact delivery time. A late or skipped run is picked up by the next one, and the reader still gets the email at 8:00.
 
 The trade-off is that news from the last 1–3 hours before 8 am waits for the next issue.
 
@@ -77,6 +77,14 @@ The trade-off is that news from the last 1–3 hours before 8 am waits for the n
 | Favours | Newest and relevant | Newest and relevant | Most important of the week, less weight on newness |
 
 Every issue covers the time **since that reader's last issue was prepared**, rather than a fixed 24 hours. That is what makes one method work for every schedule. Counting from preparation, not arrival, means stories found in the hours between are never lost.
+
+**What building it changed (step 4).**
+
+- **An issue waits for the AI while there is time.** If the AI is unavailable, the next run tries again. Only in the last 75 minutes does Lumin fall back to its own ranking. That ranking used to leave readers with broad wishes, such as "AI safety", with nothing at all. Now they get the important stories on their topics, unless they wrote something to avoid, which only the AI can check.
+- **The block list is checked twice**, the second time just before sending, because a summary written at the last moment can mention something that the title didn't.
+- **An issue that never went out gives its stories back**, so they can appear in the next one.
+- **Resend counts its 100 emails per UTC day**, not per rolling 24 hours, and an issue can be handed over the evening before it arrives. So Lumin checks both days.
+- **One key per issue prevents duplicates.** In a check against the real service, Resend answered a repeated request with the same email and didn't create a second one.
 
 ### Edge cases
 
@@ -118,7 +126,7 @@ Every issue covers the time **since that reader's last issue was prepared**, rat
 | Signal only | Hacker News votes | Working |
 | Left out | VentureBeat, The Guardian, MarkTechPost, The Robot Report, the old Meta feed | Blocked or out of date |
 
-These were tested from a home connection. Some sites may treat GitHub's servers differently, which the first run there will show. Each run's page on GitHub lists any source that failed.
+The first run on GitHub's servers returned the same number of articles from 31 of the 32 sources. Only Import AI was refused there, so Lumin now uses the feed on its author's own site. Each run's page on GitHub lists any source that failed.
 
 ## 5. How stories are matched to a reader
 
@@ -207,14 +215,14 @@ Each step ends with something you can check.
 
 ### Kept and removed
 
-- **Kept in `legacy/` until reused:** the email template, the confirm and manage flow, and the site's look.
+- **Kept in `legacy/` until reused:** the confirmation email, the confirm and manage flow, and the site's look.
 - **Removed:** Gmail sending, the Render files, the hard-coded personal profile, the `--reset` command that wipes the database, and the single all-in-one script.
 
 ## 10. Still to confirm
 
 - Groq's current price, on the account's billing page.
-- Whether all sources work from GitHub's servers (first run of step 2).
-- GitHub switches off scheduled jobs in public repositories after 60 days without activity. Step 6 adds an alert that doesn't depend on GitHub.
+- Whether Import AI's other feed works from GitHub's servers.
+- GitHub switches off scheduled jobs in public repositories after 60 days without activity. The timer switches them back on each time. Its GitHub token expires, though, so step 6 adds an alert that doesn't depend on either.
 
 ## 11. Easy to change
 
