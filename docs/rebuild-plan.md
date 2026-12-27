@@ -1,6 +1,6 @@
 # Lumin rebuild plan
 
-Status: approved 27 December 2026. **Step 1 is built.** Step 2 is next.
+Status: approved 27 December 2026. **Steps 1 and 2 are built.** Step 2 is finished once a week of real news has been checked. Step 3 is next.
 
 ## 1. What we are building
 
@@ -99,21 +99,26 @@ Every issue covers the time **since that reader's last issue was prepared**, rat
 4. **Score** each story for importance using impact, source quality, how many outlets covered it, and community votes. No single signal decides.
 5. **Tag** topics, companies, type of news and technical level, which makes filtering per reader cheap.
 
-**Evidence so far.** Asking the AI to group 191 headlines in one go missed Mistral 5 and Gemini Titanium. The similarity model put both among its top four matches, and all four were correct. Lower down it also produced wrong matches, which is why the AI makes the final call.
+**What testing changed (step 2).**
+
+- **Grouping.** Asking the AI to group 191 headlines in one go missed Mistral 5 and Gemini Titanium, so a small similarity model finds likely matches first and the AI only confirms them. The AI also merged unrelated research papers, until it had to write down what happened in each article before comparing them. When unsure, it keeps stories apart, because a wrong merge hides a story.
+- **Facts.** A summary is thrown away if it contains a number or name that its source doesn't. This can't catch every mistake, but it catches invented figures, products and people.
+- **Major stories.** An independent list had 19 major stories from 14 to 26 December. 17 were clearly present in Lumin's sources, one only as a video, and one was not found. This looked back at past pages, so the real test is the first week of live runs. It also showed that Anthropic publishes model launches outside its news section, which is now covered.
+- **Importance.** On 18 unseen headlines, 13 of the AI's scores were in the range set beforehand, and all six major ones were at the top. One AI opinion isn't precise, so coverage, source quality and votes also count.
 
 ### Sources
 
 | Group | Sources | Tested 27 December |
 |---|---|---|
-| Labs | OpenAI, Anthropic (own sitemap), Google DeepMind, Google AI, Google Research, Mistral, Meta Newsroom, Microsoft Research, NVIDIA, Hugging Face | Working |
+| Labs | OpenAI, Anthropic (own sitemap), Google DeepMind, Google AI, Google Gemini, Google Research, Mistral, Meta Newsroom, Microsoft Research, NVIDIA, Hugging Face, GitHub | Working |
 | Journalism | TechCrunch, The Verge, Ars Technica, Wired, MIT Technology Review, The Decoder, Techmeme, IEEE Spectrum | Working |
 | Experts | Simon Willison, Latent Space, Import AI, Interconnects | Working |
 | Research | Hugging Face Daily Papers, BAIR, Alignment Forum | Working |
-| Video | The four existing YouTube channels, using descriptions when transcripts are blocked | Working on 18 December |
+| Video | The four existing YouTube channels, using descriptions only. Shorts are skipped | Working |
 | Signal only | Hacker News votes | Working |
 | Left out | VentureBeat, The Guardian, MarkTechPost, The Robot Report, the old Meta feed | Blocked or out of date |
 
-These were tested from a home connection. Some sites may treat GitHub's servers differently, so step 2 re-tests them there.
+These were tested from a home connection. Some sites may treat GitHub's servers differently, which the first run there will show. Each run's page on GitHub lists any source that failed.
 
 ## 5. How stories are matched to a reader
 
@@ -161,7 +166,7 @@ Sunday is the default weekly day because weekday readers get nothing then. When 
 
 ### AI
 
-One AI call per issue plus the shared newsroom work. The free Groq tier should cover roughly **25 issues a day**. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
+One AI call per issue plus the shared newsroom work, which stops at 55 calls or 130,000 tokens a day so that issues always have some left. The free Groq tier should cover roughly **25 issues a day**. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
 
 ### Total
 
@@ -192,13 +197,13 @@ Each step ends with something you can check.
 
 ### Kept and removed
 
-- **Kept in `legacy/` until reused:** the email template, the feed-reading base code, retry logic, the confirm and manage flow, and the site's look.
+- **Kept in `legacy/` until reused:** the email template, the confirm and manage flow, and the site's look.
 - **Removed:** Gmail sending, the Render files, the hard-coded personal profile, the `--reset` command that wipes the database, and the single all-in-one script.
 
 ## 10. Still to confirm
 
 - Groq's current price, on the account's billing page.
-- Whether all sources and YouTube transcripts work from GitHub's servers (step 2).
+- Whether all sources work from GitHub's servers (first run of step 2).
 - GitHub switches off scheduled jobs in public repositories after 60 days without activity. Step 6 adds an alert that doesn't depend on GitHub.
 
 ## 11. Easy to change

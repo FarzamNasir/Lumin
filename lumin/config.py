@@ -8,11 +8,14 @@ from sqlalchemy.engine import URL, make_url
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Without hide_input, an error about one setting prints the others, secrets included.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     environment: str = "local"
     # Secrets are SecretStr so they print as '**********' if they ever reach a log.
     database_url: SecretStr
+    groq_api_key: SecretStr = SecretStr("")
+    llm_model: str = "openai/gpt-oss-120b"
 
     @property
     def sqlalchemy_url(self) -> URL:

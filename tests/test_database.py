@@ -220,17 +220,28 @@ def test_a_story_needs_a_score_before_it_can_be_sent(session):
         add_story(session, status=StoryStatus.READY)
 
 
-def test_the_same_link_is_stored_once(session):
+def add_source(session, slug) -> Source:
     source = Source(
-        slug="lab", name="Lab", kind=SourceKind.LAB, fetcher="rss", url="https://x.test", trust=5
+        slug=slug, name=slug, kind=SourceKind.LAB, fetcher="rss", url="https://x.test", trust=5
     )
     session.add(source)
     session.flush()
-    session.add(Article(source_id=source.id, url="https://x.test/a", title="A"))
+    return source
+
+
+def test_each_source_stores_a_link_once(session):
+    lab, blog = add_source(session, "lab"), add_source(session, "blog")
+    session.add(Article(source_id=lab.id, url="https://x.test/a", title="A"))
+    session.add(Article(source_id=blog.id, url="https://x.test/a", title="Seen at A"))
     session.flush()
-    session.add(Article(source_id=source.id, url="https://x.test/a", title="A again"))
-    with refused("uq_articles_url"):
+    session.add(Article(source_id=lab.id, url="https://x.test/a", title="A again"))
+    with refused("uq_articles_source_id_url"):
         session.flush()
+
+
+def test_impact_stays_between_1_and_10(session):
+    with refused("impact_range"):
+        add_story(session, impact=11)
 
 
 def test_similar_stories_can_be_found(session):

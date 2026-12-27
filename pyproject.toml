@@ -6,10 +6,16 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.16,<2",
+    "fastembed>=0.7,<1", # small similarity model that runs on the CPU, for free
+    "feedparser>=6.0.12,<7",
+    "httpx>=0.28,<1",
+    "lxml>=5,<7",
+    "numpy>=2,<3",
     "pgvector>=0.4,<0.5",
     "psycopg[binary]>=3.2,<4",
     "pydantic-settings>=2.10,<3",
     "sqlalchemy>=2.1,<2.2",
+    "trafilatura>=2.0,<3",
     "tzdata",
 ]
 
@@ -36,4 +42,5 @@ extend-exclude = ["legacy"]
 select = ["E", "F", "I", "B", "UP", "DTZ", "S", "T20"]
 
 [tool.ruff.lint.per-file-ignores]
+"lumin/newsroom/sources.py" = ["E501"] # the table is easier to read with one source per line
 "tests/*" = ["S101", "S105", "S106"]
