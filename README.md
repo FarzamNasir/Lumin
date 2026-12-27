@@ -17,9 +17,12 @@ Each reader has one `next_send_at` time, so all frequencies and time zones go th
 
 | Path | Contents |
 |---|---|
+| `lumin/newsroom/` | Collects, groups, judges and summarizes the news |
 | `lumin/schedule.py` | When each issue is due and what period it covers |
 | `lumin/db/` | Database tables and connections |
-| `lumin/config.py` | Settings |
+| `lumin/llm.py` | The AI client, which keeps within Groq's free limits |
+| `lumin/config.py`, `lumin/topics.py` | Settings, and the list of topics |
+| `.github/workflows/` | Tests on every change, and the newsroom every 3 hours |
 | `migrations/` | Database changes, in order |
 | `tests/` | Automated tests |
 | `legacy/` | Parts of the first version waiting to be reused |
@@ -36,11 +39,15 @@ uv run ruff check .            # check the code
 
 The tests start their own temporary Postgres and never touch your real database.
 
-To use a real database, copy `.env.example` to `.env`, fill in `DATABASE_URL`, then run:
+To use a real database, copy `.env.example` to `.env`, fill in `DATABASE_URL` and `GROQ_API_KEY`, then run:
 
 ```sh
-uv run alembic upgrade head    # create or update the tables
+uv run python -m lumin.db               # create or update the tables
+uv run python -m lumin.newsroom         # collect and prepare the news once
+uv run python -m lumin.newsroom report  # only show the best recent stories
 ```
+
+Every scheduled run also shows this report on its page, under **Actions > Newsroom** on GitHub.
 
 After changing `lumin/db/models.py`, create a migration and read it before using it:
 

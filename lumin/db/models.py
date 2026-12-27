@@ -122,6 +122,7 @@ class Story(Base):
 
     __tablename__ = "stories"
     __table_args__ = (
+        CheckConstraint("impact BETWEEN 1 AND 10", name="impact_range"),
         CheckConstraint("importance BETWEEN 0 AND 100", name="importance_range"),
         CheckConstraint("status <> 'ready' OR importance IS NOT NULL", name="ready_has_importance"),
         CheckConstraint("revision >= 1", name="revision_positive"),
@@ -132,8 +133,11 @@ class Story(Base):
     status: Mapped[StoryStatus] = mapped_column(_choice(StoryStatus), server_default="new")
     headline: Mapped[str]
     summary: Mapped[str | None]  # empty when the article text couldn't be read
+    why_it_matters: Mapped[str | None]
+    summary_attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
     url: Mapped[str]  # the best article to link to
-    importance: Mapped[int | None] = mapped_column(SmallInteger)
+    impact: Mapped[int | None] = mapped_column(SmallInteger)  # the AI's judgement, 1 to 10
+    importance: Mapped[int | None] = mapped_column(SmallInteger)  # impact plus other signals
     topics: Mapped[list[str]] = _empty_list()
     companies: Mapped[list[str]] = _empty_list()
     news_type: Mapped[str | None] = mapped_column(String(20))
@@ -141,20 +145,25 @@ class Story(Base):
     embedding: Mapped[Any | None] = mapped_column(Vector(EMBEDDING_SIZE))
     # Goes up only for a major development. Readers may then see the story again.
     revision: Mapped[int] = mapped_column(SmallInteger, server_default=text("1"))
-    # When Lumin first saw it. Printed dates are often wrong, so we don't rely on them.
+    # When Lumin first saw it, or saw its latest major development. Printed dates are often
+    # wrong, so we don't rely on them.
     first_seen_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 
 
 class Article(Base):
     __tablename__ = "articles"
+    # Per source, because two sources sharing a link is a sign that it matters.
+    __table_args__ = (UniqueConstraint("source_id", "url"),)
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"), index=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
     story_id: Mapped[int | None] = mapped_column(
         ForeignKey("stories.id", ondelete="SET NULL"), index=True
     )
-    url: Mapped[str] = mapped_column(unique=True)
+    # The story's revision when this article joined, so old coverage isn't mixed with new.
+    story_revision: Mapped[int] = mapped_column(SmallInteger, server_default=text("1"))
+    url: Mapped[str] = mapped_column(index=True)
     title: Mapped[str]
     description: Mapped[str | None]
     body: Mapped[str | None]  # deleted after 30 days
