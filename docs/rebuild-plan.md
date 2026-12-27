@@ -113,7 +113,7 @@ Every issue covers the time **since that reader's last issue was prepared**, rat
 | Labs | OpenAI, Anthropic (own sitemap), Google DeepMind, Google AI, Google Gemini, Google Research, Mistral, Meta Newsroom, Microsoft Research, NVIDIA, Hugging Face, GitHub | Working |
 | Journalism | TechCrunch, The Verge, Ars Technica, Wired, MIT Technology Review, The Decoder, Techmeme, IEEE Spectrum | Working |
 | Experts | Simon Willison, Latent Space, Import AI, Interconnects | Working |
-| Research | Hugging Face Daily Papers, BAIR, Alignment Forum | Working |
+| Research | arXiv papers picked by Hugging Face's readers, BAIR, Alignment Forum | Working |
 | Video | The four existing YouTube channels, using descriptions only. Shorts are skipped | Working |
 | Signal only | Hacker News votes | Working |
 | Left out | VentureBeat, The Guardian, MarkTechPost, The Robot Report, the old Meta feed | Blocked or out of date |
@@ -132,7 +132,17 @@ These were tested from a home connection. Some sites may treat GitHub's servers 
 4. Add up to two big stories, unless they turned this off.
 5. Give each story a one-line reason, and "more like this" and "less like this" links.
 
-**Blocking.** Blocked companies and keywords are matched exactly, so they are reliable. Blocked topics need the AI's judgement, which will be very good but not perfect. "Less like this" lets readers correct mistakes.
+**Blocking.** Blocked companies, keywords and kinds of news are matched exactly, before the AI sees anything, so they are reliable. The check covers the headline, the summary, the companies, the outlet and the original titles, and it also finds plurals and different hyphens. Blocked topics and kinds of news depend on how the newsroom's AI tagged each story, and the reader's own words are checked once more in the AI call for their issue. That will be very good but not perfect. "Less like this" lets readers correct mistakes.
+
+**What building it changed (step 3).**
+
+- **Each interest is compared separately.** One combined description would water down a narrow wish. In a test on 59 real stories, an invented story on a narrow subject scored 0.92 against that interest, while unrelated stories scored 0.78 or lower. Broad wishes such as "AI in schools" score about the same for every story, so topic tags and the AI decide those.
+- **If the AI is unavailable**, only clear matches are sent, and readers who wrote something to avoid get no big-news items, because nothing could check those against their words.
+- **Issues are chosen by when a story became ready**, not when it first appeared. A story that waited for the AI, or that grew into big news a day later, still reaches the reader's next issue.
+- **Every pick must meet a numbered wish.** Lumin splits a description into separate wishes, and the AI has to say which one a story meets. When it could write its own reasons, it claimed wishes that nobody had made, and sent safety news to an invented investor because it was important.
+- **Blocking a company also blocks its products**, from a fixed list, because the AI left Grok out when a reader avoided Elon Musk's companies. Kinds of news, such as product launches, can be blocked too.
+- **The day's top five stories are always rated**, because the free ranking alone had dropped one of them for a reader who asked for major news.
+- **The outlet is not the subject.** The AI often listed the publisher as the company a story was about. Anyone following Hugging Face would have received every paper listed there, and anyone blocking it would have missed them all. Two summaries also credited Hugging Face with other people's papers. The AI is now told who announced a story and who only published it, and a summary that credits an outlet its text doesn't mention is thrown away.
 
 ## 6. Database
 

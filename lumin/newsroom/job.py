@@ -26,6 +26,7 @@ from lumin.db.models import (
     StoryStatus,
     Usage,
 )
+from lumin.db.usage import record_usage
 from lumin.llm import LLM, LLMUnavailable, UnusableAnswer
 from lumin.logs import safe_error
 from lumin.newsroom import editor, grouping, scoring
@@ -137,15 +138,7 @@ def _finish(
     stats["ai_calls"] = len(llm.used)
     stats["ai_tokens"] = sum(use.input + use.output for use in llm.used)
     with sessions() as session, session.begin():
-        for use in llm.used:
-            session.add(
-                Usage(
-                    provider="groq",
-                    purpose=use.purpose,
-                    input_tokens=use.input,
-                    output_tokens=use.output,
-                )
-            )
+        record_usage(session, llm)
         session.execute(
             update(JobRun)
             .where(JobRun.id == run_id)
@@ -388,14 +381,17 @@ def judge(sessions: SessionFactory, llm: LLM, now: datetime) -> dict[str, int]:
         with sessions() as session, session.begin():
             for story_id, judgement in judgements.items():
                 story = session.get_one(Story, story_id)
-                keep = _apply(story, judgement, coverage[story_id])
+                keep = _apply(story, judgement, coverage[story_id], now)
                 ready, rejected = ready + keep, rejected + (not keep)
     log.info("Judged %s stories: %s kept, %s rejected", ready + rejected, ready, rejected)
     return {"ready": ready, "rejected": rejected, "waiting": len(stories) - ready - rejected}
 
 
 def _apply(
-    story: Story, judgement: editor.Judgement, coverage: Sequence[tuple[Article, Source]]
+    story: Story,
+    judgement: editor.Judgement,
+    coverage: Sequence[tuple[Article, Source]],
+    now: datetime,
 ) -> bool:
     story.impact = judgement.impact
     story.news_type = judgement.news_type
@@ -411,6 +407,7 @@ def _apply(
         and judgement.news_type not in editor.REJECTED_TYPES
     )
     story.status = StoryStatus.READY if keep else StoryStatus.REJECTED
+    story.ready_at = now if keep else None
     return keep
 
 
@@ -463,12 +460,15 @@ def _draft(
     read: tuple[Article, str] | None = None,
 ) -> editor.Draft:
     main, body = read or (coverage[0][0], "")
+    labs = [source.name for _, source in coverage if source.kind is SourceKind.LAB]
+    outlets = [source.name for _, source in coverage if source.kind is not SourceKind.LAB]
     return editor.Draft(
         id=story.id,
         title=main.title,
         description=main.description or "",
-        sources=", ".join(dict.fromkeys(source.name for _, source in coverage)),
         body=body,
+        labs=tuple(dict.fromkeys(labs)),
+        outlets=tuple(dict.fromkeys(outlets)),
     )
 
 

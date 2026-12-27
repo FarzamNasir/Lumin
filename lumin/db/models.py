@@ -125,6 +125,7 @@ class Story(Base):
         CheckConstraint("impact BETWEEN 1 AND 10", name="impact_range"),
         CheckConstraint("importance BETWEEN 0 AND 100", name="importance_range"),
         CheckConstraint("status <> 'ready' OR importance IS NOT NULL", name="ready_has_importance"),
+        CheckConstraint("status <> 'ready' OR ready_at IS NOT NULL", name="ready_has_time"),
         CheckConstraint("revision >= 1", name="revision_positive"),
         Index(None, "status", "first_seen_at"),
     )
@@ -148,6 +149,8 @@ class Story(Base):
     # When Lumin first saw it, or saw its latest major development. Printed dates are often
     # wrong, so we don't rely on them.
     first_seen_at: Mapped[datetime] = _created_at()
+    # When readers could first receive it. Issues are chosen by this time.
+    ready_at: Mapped[datetime | None] = mapped_column(index=True)
     updated_at: Mapped[datetime] = _updated_at()
 
 
@@ -237,14 +240,16 @@ class Preferences(Base):
     wants: Mapped[str] = mapped_column(server_default="")
     avoids: Mapped[str] = mapped_column(server_default="")
     # What Lumin understood, which the reader can correct.
+    wishes: Mapped[list[str]] = _empty_list()  # each thing they asked for, in their own words
+    interests: Mapped[list[str]] = _empty_list()  # search phrases for the specific wishes
     topics: Mapped[list[str]] = _empty_list()
     companies: Mapped[list[str]] = _empty_list()
     news_types: Mapped[list[str]] = _empty_list()
     blocked_topics: Mapped[list[str]] = _empty_list()
+    blocked_news_types: Mapped[list[str]] = _empty_list()
     blocked_terms: Mapped[list[str]] = _empty_list()  # companies and keywords, matched exactly
     prefers_technical: Mapped[bool | None]  # empty means no preference
     big_news: Mapped[bool] = mapped_column(server_default=text("true"))
-    embedding: Mapped[Any | None] = mapped_column(Vector(EMBEDDING_SIZE))
     updated_at: Mapped[datetime] = _updated_at()
 
 
