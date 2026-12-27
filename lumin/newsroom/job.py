@@ -6,27 +6,25 @@ next run continues from there, so nothing is lost and nothing is done twice.
 
 import logging
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import numpy as np
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from lumin.db.models import (
     Article,
-    JobRun,
-    JobStatus,
     Source,
     SourceKind,
     Story,
     StoryStatus,
     Usage,
 )
-from lumin.db.usage import record_usage
+from lumin.db.runs import JobFailed, SessionFactory, finish_run, start_run
 from lumin.llm import LLM, LLMUnavailable, UnusableAnswer
 from lumin.logs import safe_error
 from lumin.newsroom import editor, grouping, scoring
@@ -65,16 +63,6 @@ KIND_ORDER = {
     SourceKind.SIGNAL: 4,
 }
 
-SessionFactory = Callable[[], Session]
-
-
-class AlreadyRunning(Exception):
-    """Another run started recently and hasn't finished."""
-
-
-class JobFailed(Exception):
-    """The run finished, but too much went wrong to ignore."""
-
 
 def run(
     sessions: SessionFactory,
@@ -85,7 +73,7 @@ def run(
 ) -> dict[str, int]:
     now = now or datetime.now(UTC)
     client = client or new_client()
-    run_id = _start(sessions, now)
+    run_id = start_run(sessions, JOB, now)
     stats: dict[str, int] = {}
     error: str | None = None
     try:
@@ -111,44 +99,8 @@ def run(
         error = str(problem) if isinstance(problem, JobFailed) else safe_error(problem)
         raise
     finally:
-        _finish(sessions, run_id, llm, stats, error)
+        finish_run(sessions, run_id, llm, stats, error)
     return stats
-
-
-def _start(sessions: SessionFactory, now: datetime) -> int:
-    with sessions() as session, session.begin():
-        busy = session.scalar(
-            select(JobRun.id).where(
-                JobRun.job == JOB,
-                JobRun.status == JobStatus.RUNNING,
-                JobRun.started_at > now - timedelta(minutes=30),
-            )
-        )
-        if busy:
-            raise AlreadyRunning
-        job_run = JobRun(job=JOB, started_at=now)
-        session.add(job_run)
-        session.flush()
-        return job_run.id
-
-
-def _finish(
-    sessions: SessionFactory, run_id: int, llm: LLM, stats: dict[str, int], error: str | None
-) -> None:
-    stats["ai_calls"] = len(llm.used)
-    stats["ai_tokens"] = sum(use.input + use.output for use in llm.used)
-    with sessions() as session, session.begin():
-        record_usage(session, llm)
-        session.execute(
-            update(JobRun)
-            .where(JobRun.id == run_id)
-            .values(
-                status=JobStatus.FAILED if error else JobStatus.SUCCEEDED,
-                stats=stats,
-                error=error,
-                finished_at=func.now(),
-            )
-        )
 
 
 # ── Collecting ──────────────────────────────────────────────────────────────
@@ -476,10 +428,23 @@ def _draft(
 
 
 def summarize(
-    sessions: SessionFactory, llm: LLM, client: httpx.Client, now: datetime
+    sessions: SessionFactory,
+    llm: LLM,
+    client: httpx.Client,
+    now: datetime,
+    only: Collection[int] | None = None,
 ) -> dict[str, int]:
-    """Write summaries for the most important stories that don't have one."""
+    """Write summaries for the most important stories that don't have one.
+
+    The delivery job uses `only`, for stories that it is about to send.
+    """
     limit = min(MAX_SUMMARY_CALLS, llm.calls_left) * editor.STORIES_PER_SUMMARY
+    if only is None:
+        wanted = and_(
+            Story.importance >= scoring.WORTH_SUMMARIZING, Story.updated_at > now - ACTIVE
+        )
+    else:
+        wanted = Story.id.in_(only)  # at any age, because a weekly issue looks further back
     with sessions() as session:
         stories = list(
             session.scalars(
@@ -487,9 +452,8 @@ def summarize(
                 .where(
                     Story.status == StoryStatus.READY,
                     Story.summary.is_(None),
-                    Story.importance >= scoring.WORTH_SUMMARIZING,
+                    wanted,
                     Story.summary_attempts < MAX_SUMMARY_ATTEMPTS,
-                    Story.updated_at > now - ACTIVE,
                 )
                 .order_by(Story.importance.desc(), Story.id)
                 .limit(limit)

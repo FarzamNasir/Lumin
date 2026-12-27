@@ -2,7 +2,7 @@
 
 import uuid
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -10,7 +10,7 @@ import numpy as np
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from lumin.db.models import Article, IssueStory, Source, Story, StoryStatus
+from lumin.db.models import EMBEDDING_SIZE, Article, IssueStory, Source, Story, StoryStatus
 from lumin.newsroom.scoring import BIG_NEWS
 
 # A story can become big news hours after it first appeared, when more outlets report
@@ -71,8 +71,16 @@ def load_candidates(
             ),
         )
     ).all()
-    stories = [story for story in stories if (story.id, story.revision) not in sent]
+    return _with_coverage(session, [s for s in stories if (s.id, s.revision) not in sent])
 
+
+def load_stories(session: Session, story_ids: Collection[int]) -> list[Candidate]:
+    """These stories as they are now."""
+    stories = session.scalars(select(Story).where(Story.id.in_(story_ids)))
+    return _with_coverage(session, stories.all())
+
+
+def _with_coverage(session: Session, stories: Sequence[Story]) -> list[Candidate]:
     coverage: dict[int, list[tuple[str, str]]] = defaultdict(list)
     rows = select(Article.story_id, Source.name, Article.title).join(Source)
     in_stories = Article.story_id.in_([story.id for story in stories])
@@ -93,7 +101,11 @@ def load_candidates(
             news_type=story.news_type or "",
             technical=bool(story.technical),
             ready_at=story.ready_at,
-            embedding=np.asarray(story.embedding, dtype=np.float32),
+            # Empty for a moment while the newsroom rewrites a story.
+            embedding=np.asarray(
+                story.embedding if story.embedding is not None else np.zeros(EMBEDDING_SIZE),
+                dtype=np.float32,
+            ),
             sources=tuple(dict.fromkeys(source for source, _ in coverage[story.id])),
             original_titles=tuple(title for _, title in coverage[story.id]),
         )

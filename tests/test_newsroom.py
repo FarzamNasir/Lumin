@@ -21,6 +21,7 @@ from lumin.db.models import (
     StoryStatus,
     Usage,
 )
+from lumin.db.runs import AlreadyRunning, JobFailed
 from lumin.db.session import make_engine
 from lumin.llm import LLMUnavailable, Tokens, UnusableAnswer
 from lumin.newsroom import grouping, job, sources
@@ -350,7 +351,7 @@ def test_a_development_within_hours_is_the_same_news(sessions, web):
 def run_without_ai(sessions, web, ai, hours=0):
     try:
         run(sessions, web, ai, hours)
-    except job.JobFailed:
+    except JobFailed:
         pass
 
 
@@ -372,7 +373,7 @@ def test_one_broken_source_does_not_stop_the_others(sessions, web):
 
 def test_most_sources_failing_is_reported(sessions, web):
     web.broken = {"blog", "press"}
-    with pytest.raises(job.JobFailed, match="most sources"):
+    with pytest.raises(JobFailed, match="most sources"):
         run(sessions, web)
     with sessions() as session:
         assert session.scalars(select(JobRun)).one().status is JobStatus.FAILED
@@ -383,7 +384,7 @@ def test_work_waits_when_the_ai_is_down(sessions, web):
     web.publish("blog", "b", "OpenAI releases new model again")
     ai = FakeAI()
     ai.down = True
-    with pytest.raises(job.JobFailed, match="AI did no work"):
+    with pytest.raises(JobFailed, match="AI did no work"):
         run(sessions, web, ai)
     assert all(story.status is StoryStatus.NEW for story in stories(sessions))
     assert all(story.summary_attempts == 0 for story in stories(sessions))
@@ -432,7 +433,7 @@ def test_an_unreadable_story_keeps_its_headline_and_is_not_tried_forever(session
 def test_two_runs_never_overlap(sessions, web):
     with sessions() as session, session.begin():
         session.add(JobRun(job=job.JOB, started_at=NOW - timedelta(minutes=5)))
-    with pytest.raises(job.AlreadyRunning):
+    with pytest.raises(AlreadyRunning):
         run(sessions, web)
     assert count(sessions, Article) == 0
 

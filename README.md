@@ -19,11 +19,14 @@ Each reader has one `next_send_at` time, so all frequencies and time zones go th
 |---|---|
 | `lumin/newsroom/` | Collects, groups, judges and summarizes the news |
 | `lumin/matching/` | Reads what a reader wants, blocks what they don't, and picks their stories |
+| `lumin/delivery/` | Prepares each reader's issue, writes the email and schedules it at Resend |
+| `lumin/readers/` | Adds readers and changes what they get |
 | `lumin/schedule.py` | When each issue is due and what period it covers |
 | `lumin/db/` | Database tables and connections |
 | `lumin/llm.py` | The AI client, which keeps within Groq's free limits |
 | `lumin/config.py`, `lumin/topics.py` | Settings, and the list of topics |
-| `.github/workflows/` | Tests on every change, and the newsroom every 3 hours |
+| `.github/workflows/` | Tests on every change, the newsroom every 3 hours and delivery every hour |
+| `timer/` | Starts both jobs on time, because GitHub's own schedule can be hours late |
 | `migrations/` | Database changes, in order |
 | `tests/` | Automated tests |
 | `legacy/` | Parts of the first version waiting to be reused |
@@ -56,6 +59,21 @@ uv run python -m lumin.matching "AI in schools, nothing technical" --weekly
 ```
 
 Every scheduled run also shows this report on its page, under **Actions > Newsroom** on GitHub.
+
+Until the website is ready, readers are managed from the command line. It prints personal details, so never use it in a GitHub job, whose logs are public:
+
+```sh
+uv run python -m lumin.readers add you@example.com --name You --timezone Asia/Karachi --wants "new models and AI research"
+uv run python -m lumin.readers change you@example.com --frequency weekly --day friday
+uv run python -m lumin.readers now you@example.com   # make their next issue due now
+uv run python -m lumin.readers stop you@example.com
+```
+
+Issues are sent by **Actions > Delivery** on GitHub, or by this command, which **sends real emails** and also needs `RESEND_API_KEY`:
+
+```sh
+uv run python -m lumin.delivery
+```
 
 After changing `lumin/db/models.py`, create a migration and read it before using it:
 
