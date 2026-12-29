@@ -8,11 +8,11 @@ from collections.abc import Iterable
 
 BELONGS_TO = {
     "openai": ("ChatGPT", "GPT", "Sora", "DALL-E", "Codex"),
-    "anthropic": ("Claude",),
+    "anthropic": ("Claude", "Opus", "Sonnet", "Haiku"),
     "google": ("Gemini", "DeepMind", "Gemma", "NotebookLM", "Waymo"),
     "alphabet": ("Google",),
     "microsoft": ("Copilot", "Azure", "Bing", "GitHub"),
-    "meta": ("Llama", "Facebook", "Instagram", "WhatsApp"),
+    "meta": ("Llama", "Muse", "Facebook", "Instagram", "WhatsApp"),
     "facebook": ("Meta",),
     "amazon": ("AWS", "Alexa"),
     "apple": ("Siri",),

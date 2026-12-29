@@ -64,7 +64,8 @@ story may reach 7:
 DeepSeek, even if the version number changes only slightly; a national law passed; a landmark \
 lawsuit or ruling; a deal or incident that reshapes the industry
 6-7 = notable: another significant release, study, funding round or policy move
-4-5 = useful to people who follow that subject
+4-5 = useful to people who follow that subject, such as a new free course from a leading lab or a \
+well-known teacher
 2-3 = minor: small updates, case studies, local stories, gadgets, personal opinion
 1 = trivial
 
@@ -74,9 +75,9 @@ Judge what happened, not how exciting the headline sounds. When unsure between t
 choose the lower one. Odd or outrageous stories are not \
 important because they are odd. A company praising itself is not important.
 
-news_type: launch, research, how-to, business, policy, analysis (opinion and essays), report \
-(other news), roundup (newsletters and lists covering several stories, year-in-review posts), \
-promotion (events, customer stories, adverts).
+news_type: launch, research, how-to, course (a new course or class), business, policy, analysis \
+(opinion and essays), report (other news), roundup (newsletters and lists covering several \
+stories, year-in-review posts), promotion (events, customer stories, adverts).
 
 topics: one to three from {", ".join(TOPICS)}.
 companies: organizations the story is mainly about, by their common name, at most three. Never \

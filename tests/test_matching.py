@@ -14,8 +14,8 @@ from lumin.matching.blocking import is_blocked, mentions
 from lumin.matching.names import with_related
 from lumin.matching.picker import SEARCH_PREFIX, Period, pick, rank, shortlist
 from lumin.matching.profile import Profile, describe, understand
-from lumin.matching.shelf import Candidate, already_sent, load_candidates
-from lumin.topics import TOPICS
+from lumin.matching.shelf import Candidate, already_sent, load_candidates, load_trends
+from lumin.topics import TOPICS, TREND, listed
 from tests.test_database import SLOT, add_issue, add_subscriber, send
 
 NOW = datetime(2027, 1, 8, 3, tzinfo=UTC)
@@ -570,6 +570,93 @@ def test_a_reader_who_asked_for_nothing_is_not_told_that_they_did():
     assert picked.reason == "Important AI news"
 
 
+# ── Trends ──────────────────────────────────────────────────────────────────
+
+
+def trend(id: int, headline: str = "", **changes) -> Candidate:
+    sources = changes.pop("sources", ("X", "GitHub"))
+    return story(id, headline or f"Trend {id}", news_type=TREND, sources=sources, **changes)
+
+
+CURIOUS = Profile(wants="x", wishes=("anything new",))
+
+
+def test_trends_come_last_and_say_where_people_talk():
+    picks = pick([story(1, "Mine"), BIG[3]], CURIOUS, DAILY, Rater({"Big 3": 1}), [trend(2, "T")])
+    assert [item.section for item in picks] == [
+        Section.PERSONAL,
+        Section.BIG_NEWS,
+        Section.TRENDING,
+    ]
+    assert picks[-1].reason == "Talked about on GitHub and X"
+
+
+def test_the_best_fitting_trends_are_chosen_up_to_a_limit():
+    trends = [trend(n, f"T{n}") for n in range(10, 17)]
+    llm = Rater({"T10": 4, "T11": 5, "T12": 9, "T13": 6, "T14": 7})
+    picks = pick([story(1)], CURIOUS, DAILY, llm, trends)
+    assert headlines(picks, Section.TRENDING) == ["T12", "T15", "T16"]
+    assert len(headlines(pick([story(1)], CURIOUS, WEEKLY, llm, trends), Section.TRENDING)) == 5
+    assert "T10" not in headlines(picks)
+    assert "10 | TRENDING" not in llm.requests[0]
+    assert "2 | TRENDING | " in llm.requests[0]
+
+
+def test_trends_alone_never_make_an_issue():
+    assert pick([], CURIOUS, DAILY, Rater(), [trend(1)]) == []
+    assert pick([story(2, "Poor")], CURIOUS, DAILY, Rater({"Poor": 1}), [trend(1)]) == []
+
+
+def test_a_trend_does_not_repeat_a_chosen_story():
+    same = trend(2, embedding=story(1).embedding)
+    assert headlines(pick([story(1)], CURIOUS, DAILY, Rater(), [same])) == ["Story 1"]
+    twins = [trend(3), trend(4, embedding=story(3).embedding)]
+    assert len(pick([story(1)], CURIOUS, DAILY, Rater(), twins)) == 2
+
+
+@pytest.mark.parametrize("llm", [Rater(), None])
+def test_blocked_trends_never_appear(llm):
+    reader = Profile(blocked_topics=("chips",), blocked_terms=("Globex",))
+    trends = [
+        trend(2, topics=("chips",)),
+        trend(3, companies=("Globex",)),
+        trend(4, "Loops by Globex"),
+        trend(5, original_titles=("Globex loves loops",)),
+        trend(6, "Fine"),
+    ]
+    picks = pick([story(1, importance=80)], reader, DAILY, llm, trends)
+    assert headlines(picks, Section.TRENDING) == ["Fine"]
+
+
+def test_an_avoided_trend_is_dropped():
+    llm = Rater(avoided=("Gloomy",))
+    picks = pick([story(1)], CAREFUL, DAILY, llm, [trend(2, "Gloomy"), trend(3, "Fine")])
+    assert headlines(picks, Section.TRENDING) == ["Fine"]
+
+
+def test_blocking_the_owner_of_a_place_does_not_hide_every_trend():
+    reader = Profile(blocked_terms=tuple(with_related(["Microsoft"])))
+    [_, shown] = pick([story(1, importance=80)], reader, DAILY, Rater(), [trend(2)])
+    assert shown.reason == "Talked about on X"
+    [_, shown] = pick([story(1)], reader, DAILY, Rater(), [trend(2, sources=("GitHub",))])
+    assert shown.reason == "Trending in AI"
+
+
+def test_without_the_ai_only_trends_on_the_readers_topics_are_added():
+    reader = Profile(wants="x", topics=("chips",))
+    trends = [trend(2, "Mine", topics=("chips",)), trend(3, "Other", topics=("robotics",))]
+    mine = story(1, topics=("chips",))
+    assert headlines(pick([mine], reader, DAILY, None, trends), Section.TRENDING) == ["Mine"]
+    careful = Profile(wants="x", avoids="gloom", topics=("chips",), interests=("loops",))
+    close = story(1, topics=("chips",), embedding=direction(0, 0.9))
+    assert headlines(pick([close], careful, DAILY, None, trends)) == ["Story 1"]
+
+
+def test_a_list_reads_like_a_sentence():
+    assert listed(["X"]) == "X"
+    assert listed(["X", "GitHub", "Reddit"]) == "X, GitHub and Reddit"
+
+
 # ── Reading the shelf ───────────────────────────────────────────────────────
 
 
@@ -630,6 +717,23 @@ def test_a_reader_does_not_get_a_story_again(session):
     assert len(load(session, sent)) == 2
 
 
+def test_trends_are_kept_apart_from_news_and_stay_current_for_longer(session):
+    save(session, "News", 1)
+    save(session, "New", 1, news_type=TREND)
+    recent = save(session, "From two days ago", 50, news_type=TREND, importance=60)
+    save(session, "Old", 80, news_type=TREND)
+    save(session, "Big trend", 30, news_type=TREND, importance=90, embedding=None)
+    assert [s.headline for s in load(session)] == ["News"]
+
+    def trends(period, sent=frozenset()):
+        found = load_trends(session, period.covers_from, period.covers_until, sent)
+        return [t.headline for t in found]
+
+    assert trends(DAILY) == ["From two days ago", "New"]
+    assert trends(DAILY, {(recent.id, 1)}) == ["New"]
+    assert trends(WEEKLY) == ["From two days ago", "New", "Old"]
+
+
 def test_a_story_comes_with_its_coverage(session):
     saved = save(session, "A robot", 1, topics=["robotics"], companies=["Acme"], technical=True)
     for number, name in enumerate(("Lab", "Press")):
@@ -660,7 +764,15 @@ def test_the_preview_shows_everything_a_reader_would_see():
         story(1, "Mine", summary="A new chip."),
         story(2, "Big", importance=90),
     ]
-    text = preview(profile, pick(stories, profile, DAILY, Rater({"Big": 1})))
-    for expected in ("FOR YOU", "ALSO BIG IN AI", "Mine", "A new chip.", "Why you got this: "):
+    text = preview(profile, pick(stories, profile, DAILY, Rater({"Big": 1}), [trend(3)]))
+    for expected in (
+        "FOR YOU",
+        "ALSO BIG IN AI",
+        "TRENDING IN AI",
+        "Trend 3",
+        "Mine",
+        "A new chip.",
+        "Why you got this: ",
+    ):
         assert expected in text
     assert "no email would be sent" in preview(profile, [])

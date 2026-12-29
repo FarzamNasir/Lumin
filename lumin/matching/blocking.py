@@ -10,6 +10,7 @@ from functools import lru_cache
 
 from lumin.matching.profile import Profile
 from lumin.matching.shelf import Candidate
+from lumin.topics import TREND
 
 
 def is_blocked(story: Candidate, profile: Profile) -> bool:
@@ -22,9 +23,12 @@ def is_blocked(story: Candidate, profile: Profile) -> bool:
         story.summary,
         story.why_it_matters,
         *story.companies,
-        *story.sources,
         *story.original_titles,
     ]
+    # An outlet wrote its story. But a trend isn't about the places that talk about it, or
+    # blocking Microsoft would hide everything that is discussed on GitHub.
+    if story.news_type != TREND:
+        visible += story.sources
     return mentions("\n".join(visible), profile.blocked_terms)
 
 

@@ -210,3 +210,28 @@ def test_html_to_text_handles_empty_and_broken_input():
     assert html_to_text("  ") == ""
     assert html_to_text("<!-- only a comment -->") == ""
     assert html_to_text("a <b>b") == "a b"
+
+
+# ── Course catalogues ───────────────────────────────────────────────────────
+
+
+def course(slug, title, about="Learn it."):
+    return (
+        f'<a href="/{slug}" class="coursebox-container" data-course="{slug}">'
+        f'<div class="coursebox-text" role="heading">\n {title}\n</div>'
+        f'<div class="coursebox-text-description">{about}</div></a>'
+    )
+
+
+def test_the_first_visit_to_a_catalogue_only_remembers_the_courses():
+    page = f"<html><a href='/login'>Sign in</a>{course('agents', 'Agents 101')}</html>"
+    [found] = read("catalogue", page)
+    assert (found.title, found.url) == ("Course: Agents 101", "https://s.test/agents")
+    assert (found.description, found.published_at, found.is_new) == ("Learn it.", NOW, False)
+    [again] = read("catalogue", page, known={"https://s.test/other"})
+    assert again.is_new
+
+
+def test_an_empty_catalogue_counts_as_a_failure():
+    with pytest.raises(ValueError, match="no courses"):
+        read("catalogue", "<html><p>We are redesigning our site</p></html>")

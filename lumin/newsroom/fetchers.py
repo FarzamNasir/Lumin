@@ -7,6 +7,7 @@ from calendar import timegm
 from collections.abc import Callable, Container
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urljoin
 
 import feedparser
 import httpx
@@ -54,6 +55,7 @@ class Found:
     body: str | None = None
     published_at: datetime | None = None
     votes: int | None = None
+    is_new: bool = True  # False for something to remember, but not to report
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,7 @@ class Request:
 
 
 def rss(request: Request) -> list[Found]:
-    feed = _parse_feed(request)
+    feed = parse_feed(request)
     found = []
     for entry in feed.entries:
         full = html_to_text(entry.content[0].value) if entry.get("content") else ""
@@ -75,7 +77,7 @@ def rss(request: Request) -> list[Found]:
                 title=html_to_text(entry.get("title", "")),
                 description=html_to_text(entry.get("summary", ""))[:DESCRIPTION_CHARS],
                 body=full[:BODY_CHARS] if len(full) >= MIN_ARTICLE_CHARS else None,
-                published_at=_entry_date(entry),
+                published_at=entry_date(entry),
             )
         )
     return found
@@ -84,7 +86,7 @@ def rss(request: Request) -> list[Found]:
 def techmeme(request: Request) -> list[Found]:
     """Techmeme links to itself, so take the original article from the description."""
     found = []
-    for entry in _parse_feed(request).entries:
+    for entry in parse_feed(request).entries:
         summary = entry.get("summary", "")
         if not summary:
             continue
@@ -96,7 +98,7 @@ def techmeme(request: Request) -> list[Found]:
                 url=clean_url(original),
                 title=re.sub(r"\s*\([^()]*\)$", "", title),  # drop "(Author/Outlet)"
                 description=html_to_text(summary)[:DESCRIPTION_CHARS],
-                published_at=_entry_date(entry),
+                published_at=entry_date(entry),
             )
         )
     return found
@@ -110,7 +112,7 @@ def sitemap(request: Request) -> list[Found]:
     changed = []
     for page in root.iterfind("{*}url"):
         link = clean_url(page.findtext("{*}loc", ""))
-        modified = _parse_date(page.findtext("{*}lastmod", ""))
+        modified = parse_date(page.findtext("{*}lastmod", ""))
         is_article = ARTICLE_LINK.search(link)
         is_new = modified and modified >= request.now - MAX_AGE and link not in request.known
         if is_article and is_new:
@@ -129,7 +131,7 @@ def sitemap(request: Request) -> list[Found]:
             continue
         # Old pages are edited too. The printed date shows whether this is new.
         exact = re.search(rb'article:published_time" content="([^"]+)"', page)
-        published = _parse_date(exact[1].decode() if exact else details.date or "")
+        published = parse_date(exact[1].decode() if exact else details.date or "")
         found.append(
             Found(
                 url=link,
@@ -158,10 +160,36 @@ def hf_papers(request: Request) -> list[Found]:
                 title=" ".join(paper["title"].split()),
                 description=abstract[:DESCRIPTION_CHARS],
                 body=credit + abstract if abstract else None,
-                published_at=_parse_date(paper.get("submittedOnDailyAt") or paper["publishedAt"]),
+                published_at=parse_date(paper.get("submittedOnDailyAt") or paper["publishedAt"]),
                 votes=votes,
             )
         )
+    return found
+
+
+def catalogue(request: Request) -> list[Found]:
+    """A list of courses without dates. One counts as new if it wasn't there before.
+
+    So the first visit only remembers which courses exist.
+    """
+    page = lxml_html.fromstring(fetch(request.client, request.url))
+    found = []
+    for course in page.xpath("//a[@data-course]"):
+        title, about = (
+            " ".join(course.xpath(f"string(.//*[@class='{name}'])").split())
+            for name in ("coursebox-text", "coursebox-text-description")
+        )
+        found.append(
+            Found(
+                url=clean_url(urljoin(request.url, course.get("href", ""))),
+                title=f"Course: {title}" if title else "",
+                description=about[:DESCRIPTION_CHARS],
+                published_at=request.now,
+                is_new=bool(request.known),
+            )
+        )
+    if not found:
+        raise ValueError("Catalogue has no courses")
     return found
 
 
@@ -170,6 +198,7 @@ FETCHERS: dict[str, Callable[[Request], list[Found]]] = {
     "techmeme": techmeme,
     "sitemap": sitemap,
     "hf_papers": hf_papers,
+    "catalogue": catalogue,
 }
 
 
@@ -210,7 +239,7 @@ def hacker_news_votes(client: httpx.Client, now: datetime) -> dict[str, int]:
     return votes
 
 
-def _parse_feed(request: Request) -> feedparser.FeedParserDict:
+def parse_feed(request: Request) -> feedparser.FeedParserDict:
     feed = feedparser.parse(fetch(request.client, request.url))
     if not feed.entries:
         # A blocked page often answers normally but contains no articles.
@@ -218,12 +247,12 @@ def _parse_feed(request: Request) -> feedparser.FeedParserDict:
     return feed
 
 
-def _entry_date(entry: feedparser.FeedParserDict) -> datetime | None:
+def entry_date(entry: feedparser.FeedParserDict) -> datetime | None:
     parsed = entry.get("published_parsed") or entry.get("updated_parsed")
     return datetime.fromtimestamp(timegm(parsed), UTC) if parsed else None
 
 
-def _parse_date(value: str) -> datetime | None:
+def parse_date(value: str) -> datetime | None:
     try:
         moment = datetime.fromisoformat(value.strip())
     except ValueError:

@@ -455,6 +455,31 @@ def test_article_text_is_deleted_after_30_days(sessions, web):
         assert (article.body, article.embedding) == (None, None)
 
 
+def test_a_new_course_is_reported_once_and_old_ones_never(sessions, web, monkeypatch):
+    spec = SourceSpec("school", "School", SourceKind.LAB, 5, "https://school.test/", "catalogue")
+    monkeypatch.setattr(sources, "SOURCES", [spec])
+    courses = ["old"]
+    page = "<a href='/{0}' data-course='{0}'><div class='coursebox-text'>The {0} one</div></a>"
+
+    def answer(request):
+        if request.url.host == "school.test":
+            return httpx.Response(200, text="".join(page.format(course) for course in courses))
+        return httpx.Response(200, json={"hits": []})
+
+    monkeypatch.setattr(web, "client", lambda: httpx.Client(transport=httpx.MockTransport(answer)))
+    ai = FakeAI()
+    ai.news_type = "course"
+    run(sessions, web, ai)
+    assert stories(sessions) == []
+    courses.append("new")
+    # Long after the text of old articles was deleted, the old course is still known.
+    run(sessions, web, ai, hours=24 * 60)
+    run(sessions, web, ai, hours=24 * 120)
+    assert [(s.headline, s.news_type) for s in stories(sessions)] == [
+        ("Course: The new one", "course")
+    ]
+
+
 def test_removed_sources_are_switched_off(sessions, web, monkeypatch):
     run(sessions, web)
     monkeypatch.setattr(sources, "SOURCES", sources.SOURCES[:2])

@@ -1,6 +1,6 @@
 # Lumin rebuild plan
 
-Status: approved 27 December 2026. **Steps 1 to 4 are built.** Step 2 is finished once a week of real news has been checked, and step 4 once real test issues have arrived. Step 5 is next.
+Status: approved 27 December 2026. **Steps 1 to 4 are built, and the first real issue arrived at exactly 8 am on 28 December.** Trends were added after step 4. Step 2 is finished once a week of real news has been checked. Step 5 is next.
 
 ## 1. What we are building
 
@@ -13,6 +13,7 @@ A free, ad-free AI news email. Each reader describes what they want and what the
 | Delivery time | 8 am in the reader's own time zone |
 | Frequency | Reader chooses daily, weekdays or weekly |
 | Big news | At most two short items per issue. Can be turned off. Never includes anything the reader blocked |
+| Trends | At most three subjects per daily issue and five per weekly one, only if they fit the reader. Never blocked ones, and never an email with trends alone |
 | Personal news | Must pass a minimum score. No padding on quiet days |
 | Business model | Non-commercial, no ads |
 | Budget | About $5–10 a month |
@@ -74,6 +75,7 @@ The trade-off is that news from the last 1–3 hours before 8 am waits for the n
 | Covers | Since their last issue | Since their last issue, so Monday includes the weekend | Since their last issue, about 7 days |
 | Big news | Up to 2 | Up to 2 | Up to 2, the biggest of the week |
 | Personal stories | Up to 6 | Up to 6 (8 on Monday) | Up to 10 |
+| Trends | Up to 3 | Up to 3 | Up to 5 |
 | Favours | Newest and relevant | Newest and relevant | Most important of the week, less weight on newness |
 
 Every issue covers the time **since that reader's last issue was prepared**, rather than a fixed 24 hours. That is what makes one method work for every schedule. Counting from preparation, not arrival, means stories found in the hours between are never lost.
@@ -121,12 +123,34 @@ Every issue covers the time **since that reader's last issue was prepared**, rat
 | Labs | OpenAI, Anthropic (own sitemap), Google DeepMind, Google AI, Google Gemini, Google Research, Mistral, Meta Newsroom, Microsoft Research, NVIDIA, Hugging Face, GitHub | Working |
 | Journalism | TechCrunch, The Verge, Ars Technica, Wired, MIT Technology Review, The Decoder, Techmeme, IEEE Spectrum | Working |
 | Experts | Simon Willison, Latent Space, Import AI, Interconnects | Working |
+| Courses | Anthropic's course list, DeepLearning.AI's channel | Added and tested 28 December |
 | Research | arXiv papers picked by Hugging Face's readers, BAIR, Alignment Forum | Working |
-| Video | The four existing YouTube channels, using descriptions only. Shorts are skipped | Working |
+| Video | The four existing YouTube channels and AI Engineer, using descriptions only. Shorts are skipped | Working |
 | Signal only | Hacker News votes | Working |
+| Trends | Hacker News, GitHub, Hugging Face models and papers, TLDR AI, X and Reddit (through Latent Space's daily roundup), AI Engineer talks | Added and tested 28 December |
 | Left out | VentureBeat, The Guardian, MarkTechPost, The Robot Report, the old Meta feed | Blocked or out of date |
 
-The first run on GitHub's servers returned the same number of articles from 31 of the 32 sources. Only Import AI was refused there, so Lumin now uses the feed on its author's own site. Each run's page on GitHub lists any source that failed.
+The first run on GitHub's servers returned the same number of articles from 31 of the 32 sources. Only Import AI was refused there, so Lumin now uses the feed on its author's own site, which works. Each run's page on GitHub lists any source that failed.
+
+### Trends
+
+News says what happened. A trend is a subject that keeps coming up, such as a technique, a tool, a way of working or a debate. Lumin looks for them once a day:
+
+1. **Read** what people share this week in eight places, and what was normal in the two months before.
+2. **Count** the words that rose in several places. News can support a trend but never start one, and company and model names don't count, because new models already arrive as news.
+3. **Keep the posts that belong together**, using the small free model.
+4. **Judge** with the AI which of these are real subjects. Single events, whole fields and accidental matches are dropped.
+5. **Explain** the best ones from their own pages, in plain words: what it is and why now. The same check for invented names and numbers applies.
+
+A subject needs at least two communities besides the news, and isn't repeated for three weeks.
+
+**What testing changed.**
+
+- **A web search didn't work.** It mostly returned old "top 10 tools" lists.
+- **Asking the AI to find trends in 180 posts didn't work either.** It missed looped models and OpenAI's Skydive, the two clearest ones, and tied unrelated posts together. Counting words first finds both.
+- **Sharing a word isn't sharing a subject.** "Crypto" mixed Anthropic's cryptography notes with a cryptocurrency theft, and the AI wrote a confident, wrong paragraph about it. That is why step 3 exists.
+- **Popular isn't the same as true.** In a rehearsal, posts on Reddit and Hacker News accused an app of being a trojan, and the AI wrote that as a fact. Accusations, leaks and scandals now count only if a news source covers them too, and must be worded as someone's claim.
+- **Trends show what the news sources miss.** The looped model behind Grok 4.8 was announced on X, where Lumin has no news source.
 
 ## 5. How stories are matched to a reader
 
@@ -137,7 +161,7 @@ The first run on GitHub's servers returned the same number of articles from 31 o
 1. Remove everything already sent to them and everything they blocked.
 2. Rank the remaining stories by match and importance, without AI calls.
 3. Make one AI call that compares the best 25 or so with their own description and drops weak matches.
-4. Add up to two big stories, unless they turned this off.
+4. Add up to two big stories, unless they turned this off, and up to three trends that fit them.
 5. Give each story a one-line reason, and "more like this" and "less like this" links.
 
 **Blocking.** Blocked companies, keywords and kinds of news are matched exactly, before the AI sees anything, so they are reliable. The check covers the headline, the summary, the companies, the outlet and the original titles, and it also finds plurals and different hyphens. Blocked topics and kinds of news depend on how the newsroom's AI tagged each story, and the reader's own words are checked once more in the AI call for their issue. That will be very good but not perfect. "Less like this" lets readers correct mistakes.
@@ -162,7 +186,7 @@ The first run on GitHub's servers returned the same number of articles from 31 o
 | `subscribers` | Email, name, status, time zone, **frequency, weekly day, next_send_at, covered_until**, secure tokens |
 | `preferences` | Description, topics, news types, companies, blocked items, reading level, big-news switch |
 | `issues` | One row per reader per slot: status, Resend ID, delivery time |
-| `issue_stories` | Which stories were in which issue. Prevents repeats |
+| `issue_stories` | Which stories and trends were in which issue. Prevents repeats |
 | `feedback` | More/less like this |
 | `usage_log` | Emails and AI calls used, for staying inside limits |
 | `job_runs` | What each job did, and errors |
@@ -184,7 +208,7 @@ Sunday is the default weekly day because weekday readers get nothing then. When 
 
 ### AI
 
-One AI call per issue plus the shared newsroom work, which stops at 55 calls or 130,000 tokens a day so that issues always have some left. The free Groq tier should cover roughly **25 issues a day**. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
+One AI call per issue plus the shared newsroom work, which stops at 55 calls or 130,000 tokens a day so that issues always have some left. Looking for trends is part of that and takes about 20,000 to 25,000 tokens a day. The first real issue used about 3,700 tokens, so the free Groq tier should cover roughly **20 issues a day**. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
 
 ### Total
 
@@ -221,7 +245,8 @@ Each step ends with something you can check.
 ## 10. Still to confirm
 
 - Groq's current price, on the account's billing page.
-- Whether Import AI's other feed works from GitHub's servers.
+- Whether GitHub's search answers its own shared servers without a key. If not, the trends of that place are missing, and the run's page says so.
+- A switch to turn trends off, like the one for big news. It belongs on the preferences page in step 5.
 - GitHub switches off scheduled jobs in public repositories after 60 days without activity. The timer switches them back on each time. Its GitHub token expires, though, so step 6 adds an alert that doesn't depend on either.
 
 ## 11. Easy to change

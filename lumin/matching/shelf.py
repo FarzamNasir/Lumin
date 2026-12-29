@@ -12,10 +12,13 @@ from sqlalchemy.orm import Session
 
 from lumin.db.models import EMBEDDING_SIZE, Article, IssueStory, Source, Story, StoryStatus
 from lumin.newsroom.scoring import BIG_NEWS
+from lumin.topics import TREND
 
 # A story can become big news hours after it first appeared, when more outlets report
 # it. Looking back further for those means a reader still gets it in their next issue.
 BIG_NEWS_LOOKBACK = timedelta(days=2)
+# A subject that people talk about stays current for longer than a day's news.
+TREND_LOOKBACK = timedelta(days=3)
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,7 @@ def load_candidates(
     stories = session.scalars(
         select(Story).where(
             Story.status == StoryStatus.READY,
+            Story.news_type.is_distinct_from(TREND),
             Story.embedding.is_not(None),
             Story.ready_at <= covers_until,
             or_(
@@ -72,6 +76,27 @@ def load_candidates(
         )
     ).all()
     return _with_coverage(session, [s for s in stories if (s.id, s.revision) not in sent])
+
+
+def load_trends(
+    session: Session,
+    covers_from: datetime,
+    covers_until: datetime,
+    sent: Collection[tuple[int, int]] = frozenset(),
+) -> list[Candidate]:
+    """What people in AI have been talking about, except what the reader already got."""
+    trends = session.scalars(
+        select(Story)
+        .where(
+            Story.status == StoryStatus.READY,
+            Story.news_type == TREND,
+            Story.embedding.is_not(None),
+            Story.ready_at <= covers_until,
+            Story.ready_at > min(covers_from, covers_until - TREND_LOOKBACK),
+        )
+        .order_by(Story.importance.desc(), Story.ready_at.desc(), Story.id)
+    ).all()
+    return _with_coverage(session, [t for t in trends if (t.id, t.revision) not in sent])
 
 
 def load_stories(session: Session, story_ids: Collection[int]) -> list[Candidate]:

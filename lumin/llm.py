@@ -77,12 +77,20 @@ class LLM:
         self._limits: _Limits | None = None
 
     def ask(
-        self, purpose: str, instructions: str, content: str, answer: type[AnswerT], max_output: int
+        self,
+        purpose: str,
+        instructions: str,
+        content: str,
+        answer: type[AnswerT],
+        max_output: int,
+        *,
+        effort: str = "low",
     ) -> AnswerT:
+        """`effort` is how long the AI thinks first. That costs output tokens too."""
         request = {
             "model": self._model,
             "temperature": 0.2,
-            "reasoning_effort": "low",
+            "reasoning_effort": effort,
             "include_reasoning": False,
             "max_completion_tokens": max_output,
             "messages": [

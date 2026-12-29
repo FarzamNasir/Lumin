@@ -16,7 +16,7 @@ from lumin.llm import LLM
 from lumin.logs import safe_error, setup_logging
 from lumin.matching.picker import Period, Pick, pick
 from lumin.matching.profile import Profile, describe, understand
-from lumin.matching.shelf import load_candidates
+from lumin.matching.shelf import load_candidates, load_trends
 
 log = logging.getLogger("lumin.matching")
 
@@ -39,7 +39,8 @@ def main(arguments: list[str]) -> int:
         profile = understand(options.wants, options.avoid, llm)
         with new_session() as session, session.begin():
             stories = load_candidates(session, period.covers_from, period.covers_until)
-            picks = pick(stories, profile, period, llm)
+            trends = load_trends(session, period.covers_from, period.covers_until)
+            picks = pick(stories, profile, period, llm, trends)
             record_usage(session, llm)
     except Exception as problem:
         log.error("Failed: %s", safe_error(problem))
@@ -53,7 +54,11 @@ def preview(profile: Profile, picks: list[Pick]) -> str:
     lines = [*describe(profile), ""]
     if not picks:
         lines.append("Nothing was good enough, so no email would be sent.")
-    for section, title in ((Section.PERSONAL, "FOR YOU"), (Section.BIG_NEWS, "ALSO BIG IN AI")):
+    for section, title in (
+        (Section.PERSONAL, "FOR YOU"),
+        (Section.BIG_NEWS, "ALSO BIG IN AI"),
+        (Section.TRENDING, "TRENDING IN AI"),
+    ):
         chosen = [item for item in picks if item.section is section]
         if chosen:
             lines += [title, ""]
