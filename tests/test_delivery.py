@@ -21,6 +21,7 @@ from lumin.db.models import (
     IssueStory,
     JobRun,
     JobStatus,
+    Preferences,
     Source,
     SourceKind,
     Story,
@@ -47,6 +48,7 @@ from lumin.matching.profile import Profile
 from lumin.readers import __main__ as readers_cli
 from lumin.readers import add_reader, change_schedule, profile_of, stop
 from lumin.schedule import Frequency, Schedule
+from lumin.topics import TREND
 from tests.conftest import alembic_config
 
 DAILY, WEEKDAYS, WEEKLY = Frequency.DAILY, Frequency.WEEKDAYS, Frequency.WEEKLY
@@ -688,6 +690,51 @@ def test_something_blocked_after_choosing_is_still_left_out(world):
     assert [row.story_id for row in world.get(IssueStory)] == [first]
 
 
+def test_an_issue_includes_trends_and_never_the_same_one_twice(world):
+    world.reader()
+    world.story("A new chip")
+    world.story("Looped models", news_type=TREND, why_it_matters="Two labs built one.")
+    world.run()
+    [email] = world.resend.arrived()
+    assert "TRENDING IN AI\n\nLooped models" in email["text"]
+    assert "Why now: Two labs built one." in email["text"]
+    assert email["subject"] == "A new chip"
+
+    world.clock.now += timedelta(days=1)
+    world.story("Another chip")
+    world.run()
+    assert "Looped models" not in world.resend.arrived()[1]["text"]
+
+
+def test_trends_alone_are_not_worth_an_email(world):
+    reader = world.reader()
+    world.story("Looped models", news_type=TREND)
+    assert world.run()["quiet"] == 1
+    # The only story becomes blocked after it was chosen, which leaves a trend behind.
+    world.clock.now += timedelta(days=1)
+    world.story("A new chip")
+
+    def block(session, subscriber):
+        settings = session.get_one(Preferences, subscriber.id)
+        settings.blocked_terms = ["A new chip"]
+
+    world.resend.problem = {"*": (500, "down")}
+    with pytest.raises(JobFailed):
+        world.run()
+    world.change(reader, block)
+    world.resend.problem = {}
+    assert world.run()["quiet"] == 1
+    assert world.resend.emails == {}
+
+
+def test_trends_do_not_hide_a_newsroom_that_stopped(world, caplog):
+    world.reader()
+    world.story("Old", hours_ago=30)
+    world.story("Looped models", news_type=TREND)
+    world.run()
+    assert "nothing for over a day" in caplog.text
+
+
 def test_chosen_stories_get_a_missing_summary(world):
     world.reader()
     story_id = world.story("No summary yet", summary=None, importance=20)
@@ -955,10 +1002,23 @@ def test_an_email_shows_everything():
     assert "here are 1 story for you and 1 big story in AI today." in email.text
 
 
+def test_trends_have_their_own_section():
+    trend = Item("Loops", "https://c.test/3", "What it is.", "A lab did it.", "Talked about on X")
+    email = render(issue(trending=[trend]))
+    for version in (email.html, email.text):
+        for part in ("Loops", "What it is.", "Why now:", "A lab did it.", "Talked about on X"):
+            assert part in version
+        assert "here are 1 story for you and 1 trending topic today." in version
+    assert email.text.index("FOR YOU") < email.text.index("TRENDING IN AI")
+    assert email.subject == "One"
+    with pytest.raises(ValueError, match="at least one story"):
+        render(issue(personal=[], trending=[trend]))
+
+
 def test_text_from_others_cannot_add_html():
     bad = '<script>alert("x")</script>'
     item = Item(bad, 'https://a.test/"onclick="x', bad, bad, bad)
-    html = render(issue(name=bad, personal=[item], big=[item])).html
+    html = render(issue(name=bad, personal=[item], big=[item], trending=[item])).html
     assert "<script" not in html
     assert '"onclick' not in html
     unsafe = render(issue(personal=[Item("Click", "javascript:alert(1)")])).html
@@ -987,7 +1047,7 @@ def test_abbreviations_do_not_end_a_sentence():
 
 def test_the_longest_issue_is_not_cut_off_by_gmail():
     long = Item("h" * 120, "https://a.test/" + "u" * 200, "s" * 450, "w" * 200, "r" * 110)
-    html = render(issue(personal=[long] * 10, big=[long] * 2)).html
+    html = render(issue(personal=[long] * 10, big=[long] * 2, trending=[long] * 5)).html
     assert len(html.encode()) < 102_000 * 0.6
 
 

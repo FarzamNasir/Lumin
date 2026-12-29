@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from lumin.delivery.mailer import Email
 from lumin.newsroom.web import is_web_link
 from lumin.schedule import Frequency
+from lumin.topics import listed
 
 FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 MAX_SUBJECT = 90
@@ -48,6 +49,24 @@ class IssueContent:
     big: Sequence[Item]
     manage_url: str
     unsubscribe_url: str
+    trending: Sequence[Item] = ()
+
+
+@dataclass(frozen=True)
+class _Section:
+    title: str
+    items: Sequence[Item]
+    why: str = "Why it matters"
+    short: bool = False  # only the first sentence, because the reader didn't ask for it
+
+
+def _sections(issue: IssueContent) -> list[_Section]:
+    sections = [
+        _Section("For you", issue.personal),
+        _Section("Also big in AI" if issue.personal else "Big in AI", issue.big, short=True),
+        _Section("Trending in AI", issue.trending, why="Why now"),
+    ]
+    return [section for section in sections if section.items]
 
 
 def render(issue: IssueContent) -> Email:
@@ -106,15 +125,17 @@ def _greeting(issue: IssueContent) -> str:
 
 
 def _opening(issue: IssueContent) -> str:
-    personal, big = len(issue.personal), len(issue.big)
+    personal, big, trending = len(issue.personal), len(issue.big), len(issue.trending)
     parts = []
     if personal:
         parts.append("1 story for you" if personal == 1 else f"{personal} stories for you")
     if big:
         parts.append("1 big story in AI" if big == 1 else f"{big} big stories in AI")
+    if trending:
+        parts.append("1 trending topic" if trending == 1 else f"{trending} trending topics")
     period = "this week" if issue.frequency is Frequency.WEEKLY else "today"
-    verb = "here is" if personal + big == 1 else "here are"
-    return f"{verb} {' and '.join(parts)} {period}."
+    verb = "here is" if personal + big + trending == 1 else "here are"
+    return f"{verb} {listed(parts)} {period}."
 
 
 def _site(url: str) -> str:
@@ -141,11 +162,8 @@ def _heading(text: str) -> str:
     )
 
 
-def _stories(items: Sequence[Item], short: bool) -> list[str]:
-    return [_story(item, short, last=item is items[-1]) for item in items]
-
-
-def _story(item: Item, short: bool, last: bool) -> str:
+def _story(item: Item, section: _Section) -> str:
+    short = section.short
     url = escape(item.url if is_web_link(item.url) else "")
     size = "16px;line-height:22px" if short else "18px;line-height:25px"
     parts = [
@@ -163,7 +181,7 @@ def _story(item: Item, short: bool, last: bool) -> str:
         parts.append(
             f'<p class="body" style="margin:8px 0 0;font-family:{FONT};font-size:15px;'
             f'line-height:23px;color:#3f3f46"><strong class="title" style="color:#18181b">'
-            f"Why it matters:</strong> {escape(item.why_it_matters)}</p>"
+            f"{section.why}:</strong> {escape(item.why_it_matters)}</p>"
         )
     details = [
         f'<a href="{url}" class="link" style="color:#18181b;font-weight:600">'
@@ -175,7 +193,7 @@ def _story(item: Item, short: bool, last: bool) -> str:
         f'<p class="muted" style="margin:10px 0 0;font-family:{FONT};font-size:13px;'
         f'line-height:19px;color:#71717a">{" &nbsp;·&nbsp; ".join(details)}</p>'
     )
-    line = "" if last else "border-bottom:1px solid #e4e4e7"
+    line = "" if item is section.items[-1] else "border-bottom:1px solid #e4e4e7"
     return (
         '<tr><td class="card" style="background:#ffffff;padding:0 32px">'
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
@@ -187,12 +205,9 @@ def _story(item: Item, short: bool, last: bool) -> str:
 def _html(issue: IssueContent, items: Sequence[Item]) -> str:
     greeting = f'<strong class="title" style="color:#18181b">{escape(_greeting(issue))}</strong>'
     body = [_paragraph(f"{greeting} {escape(_opening(issue))}", "padding:24px 32px 0")]
-    if issue.personal:
-        body.append(_heading("For you"))
-        body += _stories(issue.personal, short=False)
-    if issue.big:
-        body.append(_heading("Also big in AI" if issue.personal else "Big in AI"))
-        body += _stories(issue.big, short=True)
+    for section in _sections(issue):
+        body.append(_heading(section.title))
+        body += [_story(item, section) for item in section.items]
     title = "Your week in AI" if issue.frequency is Frequency.WEEKLY else "Your AI news"
     preview = " · ".join(item.headline for item in items[1:4]) or items[0].summary
     return _page(issue, title, preview, "".join(body), f"<br>{AI_NOTICE}")
@@ -251,19 +266,15 @@ You get this {HOW_OFTEN[issue.frequency]}.
 
 def _text(issue: IssueContent) -> str:
     lines = [f"{_greeting(issue)} {_opening(issue)}", ""]
-    for title, items, short in (
-        ("FOR YOU", issue.personal, False),
-        ("ALSO BIG IN AI" if issue.personal else "BIG IN AI", issue.big, True),
-    ):
-        if items:
-            lines += [title, ""]
-        for item in items:
+    for section in _sections(issue):
+        lines += [section.title.upper(), ""]
+        for item in section.items:
             lines.append(item.headline)
             if item.summary:
-                lines.append(_first_sentence(item.summary) if short else item.summary)
-            if item.why_it_matters and not short:
-                lines.append(f"Why it matters: {item.why_it_matters}")
-            if item.reason and not short:
+                lines.append(_first_sentence(item.summary) if section.short else item.summary)
+            if item.why_it_matters and not section.short:
+                lines.append(f"{section.why}: {item.why_it_matters}")
+            if item.reason and not section.short:
                 lines.append(f"({item.reason})")
             lines += [item.url, ""]
     return "\n".join(lines) + _text_footer(issue) + AI_NOTICE + "\n"

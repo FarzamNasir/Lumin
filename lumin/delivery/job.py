@@ -42,7 +42,7 @@ from lumin.llm import LLM, LLMUnavailable, UnusableAnswer
 from lumin.logs import safe_error
 from lumin.matching.blocking import is_blocked
 from lumin.matching.picker import Period, Pick, pick
-from lumin.matching.shelf import already_sent, load_candidates, load_stories
+from lumin.matching.shelf import already_sent, load_candidates, load_stories, load_trends
 from lumin.newsroom.job import embed_stories, summarize
 from lumin.newsroom.web import new_client
 from lumin.readers import profile_of, release_stories, schedule_of, stop
@@ -53,6 +53,7 @@ from lumin.schedule import (
     next_slot,
     personal_story_limit,
 )
+from lumin.topics import TREND
 
 log = logging.getLogger(__name__)
 
@@ -225,7 +226,9 @@ class _Delivery:
                 .order_by(Subscriber.next_send_at, Subscriber.id)
             ).all()
             newest = session.scalar(
-                select(func.max(Story.ready_at)).where(Story.status == StoryStatus.READY)
+                select(func.max(Story.ready_at)).where(
+                    Story.status == StoryStatus.READY, Story.news_type.is_distinct_from(TREND)
+                )
             )
         self.stats["due"] = len(due)
         if due and (newest is None or newest < self.now - timedelta(days=1)):
@@ -311,9 +314,9 @@ class _Delivery:
             reader = session.get_one(Subscriber, issue.subscriber_id)
             profile, schedule = profile_of(session, reader), schedule_of(reader)
             covers_until = self.now  # a later attempt includes the newest stories too
-            stories = load_candidates(
-                session, issue.covers_from, covers_until, already_sent(session, reader.id)
-            )
+            sent = already_sent(session, reader.id)
+            stories = load_candidates(session, issue.covers_from, covers_until, sent)
+            trends = load_trends(session, issue.covers_from, covers_until, sent)
         period = Period(
             issue.covers_from,
             covers_until,
@@ -322,12 +325,12 @@ class _Delivery:
         )
         nothing = NOTHING_GOOD
         try:
-            picks = pick(stories, profile, period, self.llm, must_use_ai=True)
+            picks = pick(stories, profile, period, self.llm, trends, must_use_ai=True)
         except (LLMUnavailable, UnusableAnswer) as problem:
             if issue.slot_at - self.now > LAST_CHANCE:
                 raise
             log.warning("Issue %s: chosen without the AI (%s)", issue_id, type(problem).__name__)
-            picks, nothing = pick(stories, profile, period, None), NOTHING_CLEAR
+            picks, nothing = pick(stories, profile, period, None, trends), NOTHING_CLEAR
 
         with self.sessions() as session, session.begin():
             issue = session.get_one(Issue, issue_id)
@@ -464,7 +467,7 @@ class _Delivery:
             select(IssueStory).where(IssueStory.issue_id == issue.id).order_by(IssueStory.position)
         ).all()
         stories = {story.id: story for story in load_stories(session, [r.story_id for r in rows])}
-        items: dict[Section, list[Item]] = {Section.PERSONAL: [], Section.BIG_NEWS: []}
+        items: dict[Section, list[Item]] = {section: [] for section in Section}
         for row in rows:
             story = stories.get(row.story_id)
             if story is None or is_blocked(story, profile):
@@ -486,6 +489,7 @@ class _Delivery:
             frequency=reader.frequency,
             personal=items[Section.PERSONAL],
             big=items[Section.BIG_NEWS],
+            trending=items[Section.TRENDING],
             manage_url=f"{self.base_url}/manage/{reader.manage_token}",
             unsubscribe_url=f"{self.base_url}/unsubscribe/{reader.manage_token}",
         )

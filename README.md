@@ -8,7 +8,7 @@ A free, ad-free AI news email. You describe what you want to read about and what
 
 Two jobs share one database:
 
-1. **Newsroom** (every 3 hours) collects articles, groups reports of the same event, then summarizes and scores each story once.
+1. **Newsroom** (every 3 hours) collects articles, groups reports of the same event, then summarizes and scores each story once. Once a day it also finds subjects that people in AI are talking about in several places, such as a new technique or tool.
 2. **Delivery** (every hour) finds readers whose next issue is due, picks stories for each of them, and schedules the email for exactly 8 am their time.
 
 Each reader has one `next_send_at` time, so all frequencies and time zones go through the same code.
@@ -17,7 +17,7 @@ Each reader has one `next_send_at` time, so all frequencies and time zones go th
 
 | Path | Contents |
 |---|---|
-| `lumin/newsroom/` | Collects, groups, judges and summarizes the news |
+| `lumin/newsroom/` | Collects, groups, judges and summarizes the news, and finds trends |
 | `lumin/matching/` | Reads what a reader wants, blocks what they don't, and picks their stories |
 | `lumin/delivery/` | Prepares each reader's issue, writes the email and schedules it at Resend |
 | `lumin/readers/` | Adds readers and changes what they get |

@@ -12,9 +12,11 @@ from sqlalchemy.orm import Session
 from lumin.db.models import Source, SourceKind
 
 LAB, JOURNALISM, EXPERT = SourceKind.LAB, SourceKind.JOURNALISM, SourceKind.EXPERT
-RESEARCH, VIDEO = SourceKind.RESEARCH, SourceKind.VIDEO
+RESEARCH, VIDEO, SIGNAL = SourceKind.RESEARCH, SourceKind.VIDEO, SourceKind.SIGNAL
 
 YOUTUBE = "https://www.youtube.com/feeds/videos.xml?channel_id="
+AI_ENGINEER = YOUTUBE + "UCLKPca3kwwd-B59HNr-_lvA"
+LATENT_SPACE = "https://www.latent.space/feed"
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,8 @@ SOURCES = [
     # Labs
     SourceSpec("openai", "OpenAI", LAB, 5, "https://openai.com/news/rss.xml"),
     SourceSpec("anthropic", "Anthropic", LAB, 5, "https://www.anthropic.com/sitemap.xml", "sitemap"),
+    SourceSpec("claude", "Anthropic (Claude blog)", LAB, 5, "https://claude.com/blog/rss.xml"),
+    SourceSpec("anthropic-courses", "Anthropic (courses)", LAB, 5, "https://anthropic.skilljar.com/", "catalogue"),
     SourceSpec("deepmind", "Google DeepMind", LAB, 5, "https://deepmind.google/blog/rss.xml"),
     SourceSpec("google-ai", "Google AI", LAB, 5, "https://blog.google/technology/ai/rss/"),
     SourceSpec("google-gemini", "Google Gemini", LAB, 5, "https://blog.google/products/gemini/rss/"),
@@ -53,7 +57,7 @@ SOURCES = [
     SourceSpec("ieee-robotics", "IEEE Spectrum Robotics", JOURNALISM, 4, "https://spectrum.ieee.org/feeds/topic/robotics.rss"),
     # Experts
     SourceSpec("simon-willison", "Simon Willison", EXPERT, 4, "https://simonwillison.net/atom/everything/"),
-    SourceSpec("latent-space", "Latent Space", EXPERT, 4, "https://www.latent.space/feed"),
+    SourceSpec("latent-space", "Latent Space", EXPERT, 4, LATENT_SPACE),
     SourceSpec("import-ai", "Import AI", EXPERT, 4, "https://jack-clark.net/feed/"),
     SourceSpec("interconnects", "Interconnects", EXPERT, 4, "https://www.interconnects.ai/feed"),
     # Research
@@ -65,6 +69,17 @@ SOURCES = [
     SourceSpec("3blue1brown", "3Blue1Brown", VIDEO, 3, YOUTUBE + "UCYO_jab_esuFRV4b17AJtAw"),
     SourceSpec("yannic-kilcher", "Yannic Kilcher", VIDEO, 3, YOUTUBE + "UCZHmQk67mSJgfCCTn7xBfew"),
     SourceSpec("ai-explained", "AI Explained", VIDEO, 3, YOUTUBE + "UCNJ1Ymd5yFuUPtn21xtRbbw"),
+    SourceSpec("ai-engineer", "AI Engineer", VIDEO, 3, AI_ENGINEER),
+    SourceSpec("deeplearning-ai", "DeepLearning.AI", VIDEO, 3, YOUTUBE + "UCcIXc5mJsHVYTZR1maL5l9w"),
+    # Where people talk. Readers see these names under a trend.
+    SourceSpec("signal-hacker-news", "Hacker News", SIGNAL, 3, "https://hn.algolia.com/api/v1/search", "hacker_news"),
+    SourceSpec("signal-github", "GitHub", SIGNAL, 3, "https://api.github.com/search/repositories", "github"),
+    SourceSpec("signal-models", "Hugging Face", SIGNAL, 3, "https://huggingface.co/api/models?sort=trendingScore&direction=-1&limit=40", "hf_models"),
+    SourceSpec("signal-papers", "Hugging Face Papers", SIGNAL, 3, "https://huggingface.co/api/daily_papers?sort=trending&limit=100", "hf_trending"),
+    SourceSpec("signal-tldr", "TLDR AI", SIGNAL, 3, "https://tldr.tech/api/rss/ai", "newsletter"),
+    SourceSpec("signal-x", "X", SIGNAL, 3, LATENT_SPACE, "x_posts"),
+    SourceSpec("signal-reddit", "Reddit", SIGNAL, 3, LATENT_SPACE, "reddit_posts"),
+    SourceSpec("signal-youtube", "YouTube", SIGNAL, 3, AI_ENGINEER, "talks"),
 ]  # fmt: skip
 
 

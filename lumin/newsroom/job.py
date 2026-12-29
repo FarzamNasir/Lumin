@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import numpy as np
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -27,7 +27,7 @@ from lumin.db.models import (
 from lumin.db.runs import JobFailed, SessionFactory, finish_run, start_run
 from lumin.llm import LLM, LLMUnavailable, UnusableAnswer
 from lumin.logs import safe_error
-from lumin.newsroom import editor, grouping, scoring
+from lumin.newsroom import editor, grouping, scoring, trends
 from lumin.newsroom.fetchers import BODY_CHARS, Found, Request, find_articles, hacker_news_votes
 from lumin.newsroom.sources import sync_sources
 from lumin.newsroom.web import article_text, fetch, new_client
@@ -88,6 +88,11 @@ def run(
         stats |= judge(sessions, llm, now)
         rescore(sessions, now)
         stats |= summarize(sessions, llm, client, now)
+        problem_with_trends = None
+        try:
+            stats |= trends.update(sessions, llm, client, now)
+        except Exception as problem:  # the news matters more, so finish that first
+            problem_with_trends = safe_error(problem)
         embed_stories(sessions)
         forget_old_text(sessions, now)
 
@@ -95,6 +100,8 @@ def run(
             raise JobFailed("most sources failed")
         if stats["waiting"] and had_allowance and not llm.used:
             raise JobFailed("the AI did no work, but stories are waiting")
+        if problem_with_trends:
+            raise JobFailed(f"looking for trends failed: {problem_with_trends}")
     except BaseException as problem:
         error = str(problem) if isinstance(problem, JobFailed) else safe_error(problem)
         raise
@@ -109,9 +116,16 @@ def run(
 def collect(sessions: SessionFactory, client: httpx.Client, now: datetime) -> dict[str, int]:
     """Read every source. One broken source never affects the others."""
     with sessions() as session:
-        sources = list(session.scalars(select(Source).where(Source.enabled)))
+        sources = list(
+            session.scalars(select(Source).where(Source.enabled, Source.kind != SourceKind.SIGNAL))
+        )
         known: dict[int, set[str]] = defaultdict(set)
-        rows = select(Article.source_id, Article.url).where(Article.first_seen_at > now - KEEP_TEXT)
+        # A catalogue has no dates, so everything that it ever listed has to be remembered.
+        rows = (
+            select(Article.source_id, Article.url)
+            .join(Source)
+            .where(or_(Article.first_seen_at > now - KEEP_TEXT, Source.fetcher == "catalogue"))
+        )
         for source_id, url in session.execute(rows):
             known[source_id].add(url)
 
@@ -165,7 +179,8 @@ def _save(session: Session, source_id: int, found: Sequence[Found], now: datetim
             "votes": item.votes,
             "published_at": item.published_at,
             "first_seen_at": now,
-            "embedding": vector.tolist(),
+            # Only articles with an embedding are grouped into stories.
+            "embedding": vector.tolist() if item.is_new else None,
         }
         for item, vector in zip(found, vectors, strict=True)
     ]
@@ -204,7 +219,7 @@ def limit_ai(sessions: SessionFactory, llm: LLM, now: datetime) -> None:
                 func.coalesce(func.sum(Usage.input_tokens + Usage.output_tokens), 0),
             ).where(
                 Usage.provider == "groq",
-                Usage.purpose.in_(["grouping", "triage", "summary"]),
+                Usage.purpose.in_(["grouping", "triage", "summary", "trends", "trend text"]),
                 Usage.occurred_at > now - timedelta(days=1),
             )
         ).one()
@@ -368,7 +383,9 @@ def rescore(sessions: SessionFactory, now: datetime) -> None:
     with sessions() as session, session.begin():
         stories = session.scalars(
             select(Story).where(
-                Story.status == StoryStatus.READY, Story.first_seen_at > now - ACTIVE
+                Story.status == StoryStatus.READY,
+                Story.first_seen_at > now - ACTIVE,
+                Story.impact.is_not(None),  # trends have none
             )
         ).all()
         coverage = _coverage(session, stories)

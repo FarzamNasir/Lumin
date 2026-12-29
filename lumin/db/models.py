@@ -90,7 +90,7 @@ class SourceKind(StrEnum):
     EXPERT = "expert"
     RESEARCH = "research"
     VIDEO = "video"
-    SIGNAL = "signal"  # used for popularity only, never shown to readers
+    SIGNAL = "signal"  # what people talk about, used to find trends and never as news
 
 
 class Source(Base):
@@ -297,6 +297,7 @@ class Issue(Base):
 class Section(StrEnum):
     BIG_NEWS = "big_news"
     PERSONAL = "personal"
+    TRENDING = "trending"
 
 
 class IssueStory(Base):

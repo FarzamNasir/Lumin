@@ -6,7 +6,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from lumin.db.models import Article, JobRun, Source, Story, StoryStatus
+from lumin.matching.shelf import TREND_LOOKBACK
 from lumin.newsroom.scoring import BIG_NEWS
+from lumin.topics import TREND
 
 
 def shelf(session: Session, now: datetime, days: int = 2, limit: int = 40) -> str:
@@ -16,7 +18,11 @@ def shelf(session: Session, now: datetime, days: int = 2, limit: int = 40) -> st
         select(Story, func.array_agg(Source.name.distinct()))
         .join(Article, Article.story_id == Story.id)
         .join(Source)
-        .where(Story.status == StoryStatus.READY, Story.first_seen_at > since)
+        .where(
+            Story.status == StoryStatus.READY,
+            Story.news_type.is_distinct_from(TREND),
+            Story.first_seen_at > since,
+        )
         .group_by(Story.id)
         .order_by(Story.importance.desc(), Story.id)
         .limit(limit)
@@ -24,7 +30,7 @@ def shelf(session: Session, now: datetime, days: int = 2, limit: int = 40) -> st
     counts = dict(
         session.execute(
             select(Story.status, func.count())
-            .where(Story.first_seen_at > since)
+            .where(Story.first_seen_at > since, Story.news_type.is_distinct_from(TREND))
             .group_by(Story.status)
         ).all()
     )
@@ -50,7 +56,31 @@ def shelf(session: Session, now: datetime, days: int = 2, limit: int = 40) -> st
             lines += ["*Original headline, no summary.*", ""]
         topics = ", ".join(story.topics)
         lines += [f"<sub>{', '.join(sources)} · {story.news_type} · {topics}</sub>", ""]
-    return "\n".join(lines + _health(session))
+    return "\n".join(lines + _trends(session, now) + _health(session))
+
+
+def _trends(session: Session, now: datetime) -> list[str]:
+    trends = session.execute(
+        select(Story, func.array_agg(Source.name.distinct()))
+        .join(Article, Article.story_id == Story.id)
+        .join(Source)
+        .where(Story.news_type == TREND, Story.first_seen_at > now - TREND_LOOKBACK)
+        .group_by(Story.id)
+        .order_by(Story.first_seen_at.desc(), Story.importance.desc(), Story.id)
+    ).all()
+    lines = ["---", "", "## Trending in AI", ""] if trends else []
+    for trend, places in trends:
+        lines += [
+            f"### [{_escape(trend.headline)}]({_link(trend.url)})",
+            "",
+            _escape(trend.summary or ""),
+            "",
+            f"**Why now:** {_escape(trend.why_it_matters or '')}",
+            "",
+            f"<sub>{', '.join(places)}</sub>",
+            "",
+        ]
+    return lines
 
 
 def _health(session: Session) -> list[str]:
