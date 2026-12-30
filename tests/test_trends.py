@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -128,13 +129,15 @@ def test_posts_that_only_share_a_word_are_separated():
 
 
 def test_a_group_needs_three_posts_from_two_communities():
+    """Real case: two posts and a news article about one app preview became a "trend"."""
     same = "Looped models compared"
     assert focused(post("X", same), post("Reddit", same, "https://r.test")) == []
     assert focused(*(post("X", same, f"https://x.test/{n}") for n in range(4))) == []
     assert (
         focused(*(post(NEWS, same, f"https://n.test/{n}") for n in range(4)), post("X", same)) == []
     )
-    assert len(focused(*(post(p, same) for p in ("X", "Reddit", NEWS)))) == 3
+    assert focused(*(post(p, same) for p in ("X", "Reddit", NEWS))) == []
+    assert len(focused(*(post(p, same) for p in ("X", "Reddit", "GitHub")))) == 3
 
 
 def test_other_communities_are_preferred_among_equals():
@@ -224,8 +227,24 @@ LOOPS = Trend("Loops", tuple(LOOPED))
 PAGES = [(p.signal.url, PAGE) for p in LOOPED[1:]]
 
 
-def explained(trend=LOOPS, pages=PAGES, **changes):
-    return explain([(trend, pages)], Judge({"trends": [explanation(**changes)]}))
+def check(**changes):
+    values = {
+        "posts": [{"post": n, "about": "loops", "belongs": True} for n in range(1, 6)],
+        "about": "one_subject",
+        "claims": [{"claim": "People compare them", "proof": "compared", "holds": True}],
+        "what": "Loops let a small model reuse its layers.",
+        "why_now": "People compare them now.",
+    }
+    return values | changes
+
+
+def explained(trend=LOOPS, pages=PAGES, checked=None, **changes):
+    llm = Judge({"trends": [explanation(**changes)]}, checked or check())
+    return explain([(trend, pages)], llm, NOW)
+
+
+def stranger(*numbers):
+    return [{"post": n, "about": "", "belongs": n not in numbers} for n in range(1, 6)]
 
 
 def test_a_trend_is_explained():
@@ -240,13 +259,16 @@ def test_the_link_goes_to_a_page_that_can_be_read():
     assert explained(read_first=1)[0][1] == urls[1]  # the first one couldn't be read
     assert explained(read_first=99)[0][1] == urls[1]
     assert explained(read_first=3, pages=[])[0][1] == urls[0]
-    assert explained(read_first=2, unrelated=[2])[0][1] == urls[2]
+    more = Trend("Loops", (*LOOPED, post("GitHub", "Loops for everyone")))
+    assert explained(more, read_first=2, unrelated=[2])[0][1] == urls[2]
 
 
 def test_unrelated_posts_are_removed_and_can_end_a_trend():
-    [(trend, _, _)] = explained(unrelated=[1])
-    assert trend.places == {"Reddit", "Hacker News"}
-    assert explained(unrelated=[1, 2]) == []
+    more = Trend("Loops", (*LOOPED, post("GitHub", "Loops for everyone")))
+    [(trend, _, _)] = explained(more, unrelated=[1])
+    assert trend.places == {"Reddit", "Hacker News", "GitHub"}
+    llm = Judge({"trends": [explanation(unrelated=[1, 2])]})  # so there's nothing left to check
+    assert explain([(more, PAGES)], llm, NOW) == []
 
 
 def test_an_accusation_needs_a_news_source():
@@ -265,7 +287,7 @@ def test_articles_are_read_before_papers_and_code(places):
 
 
 def test_news_does_not_count_as_a_community():
-    mostly_news = Trend("Loops", (LOOPED[0], post(NEWS, "Loops"), post(NEWS, "More loops")))
+    mostly_news = Trend("Loops", (*LOOPED[:2], post(NEWS, "Loops"), post(NEWS, "More loops")))
     assert explained(mostly_news) == []
 
 
@@ -282,6 +304,89 @@ def test_news_does_not_count_as_a_community():
 )
 def test_weak_or_invented_explanations_are_dropped(changes):
     assert explained(**changes) == []
+
+
+# ── Checking every claim ────────────────────────────────────────────────────
+
+
+def test_only_what_the_posts_prove_is_kept():
+    [(_, _, text)] = explained(checked=check(what="Loops reuse layers.", why_now="People compare."))
+    assert (text.what, text.why_now) == ("Loops reuse layers.", "People compare.")
+
+
+def test_the_checker_sees_the_text_its_posts_and_the_date():
+    llm = Judge({"trends": [explanation()]}, check())
+    explain([(LOOPS, PAGES)], llm, NOW)
+    for expected in ("20 December 2026", "NAME: Loops", "People compare them now.", PAGE[:50]):
+        assert expected in llm.requests[1]
+    assert "TODAY: 20 December 2026" in llm.requests[0]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"about": "one_announcement"},
+        {"about": "several_subjects"},
+        {"posts": stranger(1)},
+        {"what": ""},
+        {"why_now": " "},
+        {"why_now": "People at Globex started using them."},
+        {"claims": [], "why_now": "People compare them since 2025."},
+    ],
+)
+def test_a_trend_that_fails_the_check_is_dropped(changes):
+    assert explained(checked=check(**changes)) == []
+
+
+def test_a_date_must_be_in_the_proof():
+    """Real case: "how it might be used in 2027" became "launched in 2027"."""
+    pages = [(LOOPED[1].signal.url, "Loops came out in March 2026. They may be big in 2027.")]
+
+    def with_date(when, proof, holds=True):
+        claims = [{"claim": "Loops came out", "proof": proof, "holds": holds}]
+        text = f"Loops came out {when}."
+        return explained(pages=pages, checked=check(why_now=text, claims=claims))
+
+    assert len(with_date("in March 2026", "came out in March 2026")) == 1
+    assert len(with_date("in Mar 2026", "came out in March 2026")) == 1
+    assert with_date("in March 2026", "Loops came out") == []
+    assert with_date("in March 2026", "came out in March 2026", holds=False) == []
+    assert with_date("in 2027", "They may be big in 2027") == []
+
+
+def test_may_is_a_month_only_next_to_a_number():
+    assert trends._dates("It may work, says May Lee") == set()
+    assert trends._dates("Out in May 2026") == {"may", "2026"}
+    assert trends._dates("Out on 5 May") == {"may"}
+
+
+@pytest.mark.parametrize(
+    ("written", "sent"),
+    [
+        ("Acme shipped it, sparking interest.", "Acme shipped it."),
+        ("Acme shipped it, prompting wide media coverage.", "Acme shipped it."),
+        ("Acme shipped it, driving down prices.", "Acme shipped it, driving down prices."),
+    ],
+)
+def test_empty_endings_are_cut(written, sent):
+    llm = Judge({"trends": [explanation(why_now=written)]}, check())
+    trend = Trend("Loops by Acme", (*LOOPED, post("GitHub", "Acme cut prices")))
+    explain([(trend, PAGES)], llm, NOW)
+    assert f"WHY NOW: {sent}\n" in llm.requests[1]
+
+
+def test_an_unusable_check_only_costs_that_trend():
+    two = {"trends": [explanation(1), explanation(2)]}
+    batch = [(LOOPS, PAGES), (replace(LOOPS, name="More loops"), PAGES)]
+    found = explain(batch, Judge(two, UnusableAnswer("bad JSON"), check()), NOW)
+    assert [trend.name for trend, _, _ in found] == ["More loops"]
+
+
+def test_an_unchecked_trend_is_never_sent():
+    two = {"trends": [explanation(1), explanation(2)]}
+    batch = [(LOOPS, PAGES), (replace(LOOPS, name="More loops"), PAGES)]
+    found = explain(batch, Judge(two, check(), LLMUnavailable("limit")), NOW)
+    assert [trend.name for trend, _, _ in found] == ["Loops"]
 
 
 # ── The whole job ───────────────────────────────────────────────────────────
@@ -301,6 +406,8 @@ class TrendAI(FakeAI):
     def __getattr__(self, name):
         if name == "_trend text":
             return self._explain
+        if name == "_trend check":
+            return lambda content: check()
         raise AttributeError(name)
 
     def _trends(self, content):
@@ -453,7 +560,7 @@ def test_trends_are_looked_for_once_a_day_and_never_repeated(sessions, places):
 
 
 def test_the_same_posts_under_another_name_are_the_same_trend(sessions, places, monkeypatch):
-    def explain_all(batch, llm):
+    def explain_all(batch, llm, now):
         return [(t, "https://x.test", trends._Explanation(**explanation())) for t, _ in batch]
 
     monkeypatch.setattr(trends, "explain", explain_all)
@@ -513,7 +620,7 @@ def test_news_comes_first_when_few_ai_calls_are_left(sessions, places):
 def test_trends_found_before_the_ai_stopped_are_kept(sessions, places, monkeypatch):
     answers = [LLMUnavailable("limit"), UnusableAnswer("bad JSON"), "a trend"]
 
-    def explain_some(batch, llm):
+    def explain_some(batch, llm, now):
         answer = answers.pop()
         if isinstance(answer, Exception):
             raise answer
@@ -531,7 +638,7 @@ def test_trends_found_before_the_ai_stopped_are_kept(sessions, places, monkeypat
 def test_checking_stops_when_enough_trends_are_found(sessions, places, monkeypatch):
     batches = []
 
-    def explain_all(batch, llm):
+    def explain_all(batch, llm, now):
         batches.append(len(batch))
         return [(t, "https://x.test", trends._Explanation(**explanation())) for t, _ in batch]
 

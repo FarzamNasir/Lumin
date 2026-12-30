@@ -130,7 +130,7 @@ Every issue covers the time **since that reader's last issue was prepared**, rat
 | Trends | Hacker News, GitHub, Hugging Face models and papers, TLDR AI, X and Reddit (through Latent Space's daily roundup), AI Engineer talks | Added and tested 28 December |
 | Left out | VentureBeat, The Guardian, MarkTechPost, The Robot Report, the old Meta feed | Blocked or out of date |
 
-The first run on GitHub's servers returned the same number of articles from 31 of the 32 sources. Only Import AI was refused there, so Lumin now uses the feed on its author's own site, which works. Each run's page on GitHub lists any source that failed.
+The first run on GitHub's servers returned the same number of articles from 31 of the 32 sources. Only Import AI was refused there, so Lumin now uses the feed on its author's own site, which works. All eight places for trends answer there too, including GitHub's search without a key. Each run's page on GitHub lists any source that failed.
 
 ### Trends
 
@@ -141,8 +141,9 @@ News says what happened. A trend is a subject that keeps coming up, such as a te
 3. **Keep the posts that belong together**, using the small free model.
 4. **Judge** with the AI which of these are real subjects. Single events, whole fields and accidental matches are dropped.
 5. **Explain** the best ones from their own pages, in plain words: what it is and why now. The same check for invented names and numbers applies.
+6. **Check every claim.** The AI looks at each text a second time and has to quote the proof for every claim. What isn't proven is cut, and mixed subjects are dropped. Code checks the dates, because the AI missed a wrong one.
 
-A subject needs at least two communities besides the news, and isn't repeated for three weeks.
+A subject needs at least three posts from two communities, not counting the news, and isn't repeated for three weeks.
 
 **What testing changed.**
 
@@ -150,6 +151,8 @@ A subject needs at least two communities besides the news, and isn't repeated fo
 - **Asking the AI to find trends in 180 posts didn't work either.** It missed looped models and OpenAI's Skydive, the two clearest ones, and tied unrelated posts together. Counting words first finds both.
 - **Sharing a word isn't sharing a subject.** "Crypto" mixed Anthropic's cryptography notes with a cryptocurrency theft, and the AI wrote a confident, wrong paragraph about it. That is why step 3 exists.
 - **Popular isn't the same as true.** In a rehearsal, posts on Reddit and Hacker News accused an app of being a trojan, and the AI wrote that as a fact. Accusations, leaks and scandals now count only if a news source covers them too, and must be worded as someone's claim.
+- **True words can make a false sentence.** The first live run said that Skydive was launched "in 2027", because its article mentions how it might be used in 2027. It also turned five unrelated posts with the word "studio" into one trend. Every name and number was in the posts, so the check for invented facts passed. That is why step 6 exists.
+- **One announcement isn't a trend.** Two posts and a news article about the same new feature passed as one, so news articles no longer count towards the three posts.
 - **Trends show what the news sources miss.** The looped model behind Grok 4.8 was announced on X, where Lumin has no news source.
 
 ## 5. How stories are matched to a reader
@@ -208,7 +211,7 @@ Sunday is the default weekly day because weekday readers get nothing then. When 
 
 ### AI
 
-One AI call per issue plus the shared newsroom work, which stops at 55 calls or 130,000 tokens a day so that issues always have some left. Looking for trends is part of that and takes about 20,000 to 25,000 tokens a day. The first real issue used about 3,700 tokens, so the free Groq tier should cover roughly **20 issues a day**. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
+One AI call per issue plus the shared newsroom work, which stops at 55 calls or 130,000 tokens a day so that issues always have some left. Looking for trends is part of that and takes an estimated 40,000 to 55,000 tokens a day, about half of it for checking every claim. The first real issue used about 3,700 tokens, so the free Groq tier should cover roughly **20 issues a day**. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
 
 ### Total
 
@@ -245,7 +248,6 @@ Each step ends with something you can check.
 ## 10. Still to confirm
 
 - Groq's current price, on the account's billing page.
-- Whether GitHub's search answers its own shared servers without a key. If not, the trends of that place are missing, and the run's page says so.
 - A switch to turn trends off, like the one for big news. It belongs on the preferences page in step 5.
 - GitHub switches off scheduled jobs in public repositories after 60 days without activity. The timer switches them back on each time. Its GitHub token expires, though, so step 6 adds an alert that doesn't depend on either.
 
