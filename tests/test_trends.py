@@ -314,6 +314,14 @@ def test_only_what_the_posts_prove_is_kept():
     assert (text.what, text.why_now) == ("Loops reuse layers.", "People compare.")
 
 
+def test_an_unrelated_post_names_no_place_and_gets_no_link():
+    """Real case: an article on dull AI writing put Hacker News under a trend about audio."""
+    more = Trend("Loops", (*LOOPED, post("GitHub", "Loops for everyone")))
+    [(trend, url, _)] = explained(more, checked=check(posts=stranger(2)), read_first=2)
+    assert trend.places == {"X", "Hacker News", "GitHub"}
+    assert url == LOOPED[2].signal.url
+
+
 def test_the_checker_sees_the_text_its_posts_and_the_date():
     llm = Judge({"trends": [explanation()]}, check())
     explain([(LOOPS, PAGES)], llm, NOW)

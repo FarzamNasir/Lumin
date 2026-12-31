@@ -141,7 +141,7 @@ News says what happened. A trend is a subject that keeps coming up, such as a te
 3. **Keep the posts that belong together**, using the small free model.
 4. **Judge** with the AI which of these are real subjects. Single events, whole fields and accidental matches are dropped.
 5. **Explain** the best ones from their own pages, in plain words: what it is and why now. The same check for invented names and numbers applies.
-6. **Check every claim.** The AI looks at each text a second time and has to quote the proof for every claim. What isn't proven is cut, and mixed subjects are dropped. Code checks the dates, because the AI missed a wrong one.
+6. **Check every claim.** The AI looks at each text a second time and has to quote the proof for every claim. What isn't proven is cut, mixed subjects are dropped, and the site of an unrelated post is no longer named. Code checks the dates, because the AI missed a wrong one.
 
 A subject needs at least three posts from two communities, not counting the news, and isn't repeated for three weeks.
 
