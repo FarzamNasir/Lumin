@@ -11,6 +11,7 @@ each issue has its own key, which makes Resend ignore repeated requests.
 import logging
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -21,6 +22,7 @@ from lumin.db.models import (
     Issue,
     IssueStatus,
     IssueStory,
+    Preferences,
     Section,
     Story,
     StoryStatus,
@@ -29,6 +31,8 @@ from lumin.db.models import (
     Usage,
 )
 from lumin.db.runs import JobFailed, SessionFactory, finish_run, start_run
+from lumin.db.usage import emails_sent
+from lumin.delivery.cancelling import cancel_issue
 from lumin.delivery.mailer import (
     AlreadyAccepted,
     Email,
@@ -42,11 +46,27 @@ from lumin.llm import LLM, LLMUnavailable, UnusableAnswer
 from lumin.logs import safe_error
 from lumin.matching.blocking import is_blocked
 from lumin.matching.picker import Period, Pick, pick
+from lumin.matching.profile import understand
 from lumin.matching.shelf import already_sent, load_candidates, load_stories, load_trends
 from lumin.newsroom.job import embed_stories, summarize
 from lumin.newsroom.web import new_client
-from lumin.readers import profile_of, release_stories, schedule_of, stop
+from lumin.readers import (
+    is_unread,
+    profile_of,
+    release_stories,
+    save_profile,
+    schedule_of,
+    stop,
+)
+from lumin.readers.capacity import (
+    EMAILS_PER_DAY,
+    EMAILS_PER_MONTH,
+    ISSUES_PER_DAY,
+    ISSUES_PER_MONTH,
+)
+from lumin.readers.signup import forget_unfinished, start_waiting
 from lumin.schedule import (
+    PREPARE_AHEAD,
     Frequency,
     coverage_start,
     is_too_late,
@@ -58,9 +78,11 @@ from lumin.topics import TREND
 log = logging.getLogger(__name__)
 
 JOB = "delivery"
+COUNTED = (
+    *("due", "sent", "quiet", "late", "waiting", "failed", "cancelled", "bounced"),
+    *("started", "waiting_list"),  # people who signed up when Lumin was full
+)
 
-# Issues are prepared this long before they are due.
-PREPARE_AHEAD = timedelta(hours=3)
 # With more time left than this, an issue waits for the AI instead of going without it.
 LAST_CHANCE = timedelta(minutes=75)
 # Closer than this, it is simply sent now.
@@ -70,10 +92,6 @@ SEND_NOW = timedelta(minutes=2)
 TIME_TO_PREPARE = timedelta(minutes=12)
 
 MAX_ATTEMPTS = 8
-# Resend's free plan allows 100 emails a day and 3,000 a month. The rest is for
-# confirmation emails.
-MAX_EMAILS_PER_DAY = 90
-MAX_EMAILS_PER_MONTH = 2_850
 
 # After this many issues in a row without a good story, a note explains the silence.
 QUIET_ISSUES = 3
@@ -85,6 +103,7 @@ UNREACHABLE = {"bounced", "complained", "suppressed"}
 TOO_LATE = "too late"
 NOTHING_GOOD = "nothing good enough"
 NOTHING_CLEAR = "nothing clear enough without the AI"
+NOT_READ = "the AI hasn't read their new description"
 KEEPS_FAILING = "failed too many times"
 
 
@@ -113,9 +132,7 @@ class _Delivery:
         self.sessions, self.llm, self.mailer = sessions, llm, mailer
         self.base_url, self.client, self.clock = base_url, client, clock
         self.now = clock()
-        self.stats = dict.fromkeys(
-            ("due", "sent", "quiet", "late", "waiting", "failed", "cancelled", "bounced"), 0
-        )
+        self.stats = dict.fromkeys(COUNTED, 0)
 
     def run(self) -> dict[str, int]:
         run_id = start_run(self.sessions, JOB, self.now)
@@ -123,6 +140,8 @@ class _Delivery:
         try:
             self._follow_up()
             self._cancel_unwanted()
+            self._tidy_signups()
+            self._read_new_descriptions()
             self._deliver_due()
             if self.stats["failed"] and not self.stats["sent"]:
                 raise JobFailed("no issue could be sent")
@@ -199,19 +218,44 @@ class _Delivery:
             self._cancel(issue_id)
 
     def _cancel(self, issue_id: uuid.UUID) -> None:
-        with self.sessions() as session, session.begin():
-            issue = session.get_one(Issue, issue_id)
-            if issue.resend_id is None:
-                return
-            try:
-                cancelled = self.mailer.cancel(issue.resend_id)
-            except MailerUnavailable as problem:
-                log.warning("Issue %s could not be cancelled yet: %s", issue_id, problem)
-                return
-            if cancelled:
-                issue.status = IssueStatus.CANCELLED
-                release_stories(session, issue)
+        try:
+            if cancel_issue(self.sessions, self.mailer, issue_id):
                 self.stats["cancelled"] += 1
+        except MailerUnavailable as problem:
+            log.warning("Issue %s could not be cancelled yet: %s", issue_id, problem)
+
+    # ── People who signed up on the website ─────────────────────────────────
+
+    def _tidy_signups(self) -> None:
+        with self.sessions() as session, session.begin():
+            forget_unfinished(session, self.now)
+            self.stats["started"] = start_waiting(session, self.now)
+            self.stats["waiting_list"] = session.scalar(
+                select(func.count()).where(Subscriber.status == SubscriberStatus.WAITLIST)
+            )
+
+    def _read_new_descriptions(self) -> None:
+        """Read what people wrote while the AI wasn't available to the website."""
+        with self.sessions() as session:
+            unread = session.execute(
+                select(Preferences.subscriber_id, Preferences.wants, Preferences.avoids)
+                .join(Subscriber)
+                .where(Preferences.needs_reading, Subscriber.status == SubscriberStatus.ACTIVE)
+                .order_by(Subscriber.next_send_at, Subscriber.id)
+            ).all()
+        for reader_id, wants, avoids in unread:
+            try:
+                profile = understand(wants, avoids, self.llm)
+            except LLMUnavailable as problem:
+                log.warning("Descriptions stay unread for now: %s", problem)
+                return
+            with self.sessions() as session, session.begin():
+                now = session.get(Preferences, reader_id, with_for_update=True)
+                if now is None or (now.wants, now.avoids) != (wants, avoids):
+                    continue  # they left or wrote something new in the meantime
+                switches = {"big_news": now.big_news, "trends": now.trends}
+                reader = session.get_one(Subscriber, reader_id)
+                save_profile(session, reader, replace(profile, **switches))
 
     # ── Issues that are due ─────────────────────────────────────────────────
 
@@ -273,8 +317,8 @@ class _Delivery:
     def _open_issue(self, reader_id: uuid.UUID) -> uuid.UUID | None:
         """Start this reader's issue, or continue the one that an earlier run started."""
         with self.sessions() as session, session.begin():
-            reader = session.get_one(Subscriber, reader_id, with_for_update=True)
-            slot = reader.next_send_at
+            reader = session.get(Subscriber, reader_id, with_for_update=True)
+            slot = reader and reader.next_send_at
             if slot is None or slot > self.now + PREPARE_AHEAD:
                 return None  # they left or changed their schedule a moment ago
             schedule = schedule_of(reader)
@@ -313,6 +357,7 @@ class _Delivery:
                 return True  # chosen by an earlier run that couldn't send it
             reader = session.get_one(Subscriber, issue.subscriber_id)
             profile, schedule = profile_of(session, reader), schedule_of(reader)
+            unread = is_unread(session, reader)
             covers_until = self.now  # a later attempt includes the newest stories too
             sent = already_sent(session, reader.id)
             stories = load_candidates(session, issue.covers_from, covers_until, sent)
@@ -325,12 +370,17 @@ class _Delivery:
         )
         nothing = NOTHING_GOOD
         try:
+            if unread:
+                raise LLMUnavailable(NOT_READ)
             picks = pick(stories, profile, period, self.llm, trends, must_use_ai=True)
         except (LLMUnavailable, UnusableAnswer) as problem:
             if issue.slot_at - self.now > LAST_CHANCE:
                 raise
             log.warning("Issue %s: chosen without the AI (%s)", issue_id, type(problem).__name__)
             picks, nothing = pick(stories, profile, period, None, trends), NOTHING_CLEAR
+            if unread:
+                # The settings are out of date, so they could let something blocked through.
+                picks, nothing = [], NOT_READ
 
         with self.sessions() as session, session.begin():
             issue = session.get_one(Issue, issue_id)
@@ -434,7 +484,11 @@ class _Delivery:
         resend_id = self._hand_over(issue_id, email, slot)
 
         with self.sessions() as session, session.begin():
-            issue = session.get_one(Issue, issue_id)
+            issue = session.get(Issue, issue_id)
+            if issue is None:  # they deleted their data a moment ago
+                if resend_id:
+                    self.mailer.cancel(resend_id)
+                return
             reader = session.get_one(Subscriber, issue.subscriber_id, with_for_update=True)
             issue.status, issue.resend_id, issue.error = IssueStatus.SCHEDULED, resend_id, None
             session.add(Usage(provider="resend", purpose="issue"))
@@ -496,9 +550,8 @@ class _Delivery:
 
     def _check_allowance(self, session: Session, slot: datetime) -> None:
         """Stay inside Resend's limits, which follow UTC days and months."""
-        clock = self.clock()
-        today = clock.replace(hour=0, minute=0, second=0, microsecond=0)
-        used = select(func.coalesce(func.sum(Usage.requests), 0)).where(Usage.provider == "resend")
+        today = self.clock().replace(hour=0, minute=0, second=0, microsecond=0)
+        month = today.replace(day=1)
         slot_day = slot.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         arriving = select(func.count()).where(
             Issue.status.in_([IssueStatus.SCHEDULED, IssueStatus.DELIVERED]),
@@ -507,12 +560,15 @@ class _Delivery:
         )
         # Issues can be handed over the day before they arrive, so both days have to fit.
         if (
-            session.scalar(used.where(Usage.occurred_at >= today)) >= MAX_EMAILS_PER_DAY
-            or session.scalar(arriving) >= MAX_EMAILS_PER_DAY
+            emails_sent(session, today, "issue") >= ISSUES_PER_DAY
+            or emails_sent(session, today) >= EMAILS_PER_DAY
+            or session.scalar(arriving) >= ISSUES_PER_DAY
         ):
             raise QuotaReached("the day's emails are used up")
-        month = session.scalar(used.where(Usage.occurred_at >= today.replace(day=1)))
-        if month >= MAX_EMAILS_PER_MONTH:
+        if (
+            emails_sent(session, month, "issue") >= ISSUES_PER_MONTH
+            or emails_sent(session, month) >= EMAILS_PER_MONTH
+        ):
             raise QuotaReached("the month's emails are used up")
 
     # ── Endings ─────────────────────────────────────────────────────────────
@@ -531,12 +587,13 @@ class _Delivery:
             reader.next_send_at = next_slot(schedule_of(reader), self.now, issue.slot_at)
 
     def _note_failure(self, issue_id: uuid.UUID | None, problem: Exception) -> None:
-        self.stats["failed"] += 1
         reason = str(problem) if isinstance(problem, Rejected) else safe_error(problem)
+        if issue_id is not None:
+            with self.sessions() as session, session.begin():
+                issue = session.get(Issue, issue_id)
+                if issue is None:
+                    return  # they deleted their data in the meantime, so nothing went wrong
+                issue.attempts += 1
+                issue.error = reason
+        self.stats["failed"] += 1
         log.error("Issue %s failed: %s", issue_id, reason)
-        if issue_id is None:
-            return
-        with self.sessions() as session, session.begin():
-            issue = session.get_one(Issue, issue_id)
-            issue.attempts += 1
-            issue.error = reason

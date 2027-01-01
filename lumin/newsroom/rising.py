@@ -10,7 +10,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from lumin.matching.names import BELONGS_TO
+from lumin.matching.names import KNOWN
 from lumin.newsroom.signals import Signal
 
 NEWS = "News"  # stories that Lumin already has
@@ -40,9 +40,7 @@ STOP_WORDS = frozenset(
 # these words never start a lead alone, but "opus safeguards" can.
 SIZES = "flash lite max mini nano plus pro small ultra base large"
 KNOWN_NAMES = frozenset(
-    word
-    for name in [*BELONGS_TO, *(n for names in BELONGS_TO.values() for n in names), SIZES]
-    for word in name.lower().replace("-", " ").split()
+    word for name in [*KNOWN, SIZES] for word in name.lower().replace("-", " ").split()
 )
 # Capitals inside a word can hide another name: MiniSkydive is also about Skydive.
 JOINED = re.compile(r"[A-Z][a-z]{3,}")

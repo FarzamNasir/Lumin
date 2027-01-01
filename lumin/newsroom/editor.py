@@ -79,7 +79,8 @@ news_type: launch, research, how-to, course (a new course or class), business, p
 (opinion and essays), report (other news), roundup (newsletters and lists covering several \
 stories, year-in-review posts), promotion (events, customer stories, adverts).
 
-topics: one to three from {", ".join(TOPICS)}.
+topics: one to three from {", ".join(TOPICS)}. Only use open-models if the text says that the \
+model is open, or that anyone can download it.
 companies: organizations the story is mainly about, by their common name, at most three. Never \
 the outlet that published it.
 technical: true if a reader without a technical background would struggle with it.
@@ -218,6 +219,12 @@ MONTHS = (
 )
 
 
+# The source may spell these out.
+SHORT_FORMS = {"ai", "us", "uk", "eu"}
+# "LLMs" isn't a new name if the source says "LLM", and neither is "Korea" if it says "Korean".
+ENDINGS = "(s|ns?|i?ans?|ese|is?)?"
+
+
 def unsupported_facts(text: str, source: str) -> set[str]:
     """Numbers and names in a summary that its source never mentions.
 
@@ -231,18 +238,30 @@ def unsupported_facts(text: str, source: str) -> set[str]:
     }
     missing = _numbers(text.lower()) - known_numbers
 
-    flat_source = _letters(source_words)
+    words = " ".join(re.findall(r"[a-z]+|\d+", source_words))
     for sentence in re.split(r"(?<=[.!?:])\s+|\n", text):
         # The first word is capitalized anyway, so it proves nothing. Names stop at a hyphen,
         # because "AI-assisted" is the summary's own wording.
         for name in re.findall(r"(?<=\s)[(\"“']?([A-Z][\w.&]*)", sentence):
             name = re.sub(r"[’']s$|[.,]+$", "", name)
-            letters = _letters(name.lower())
-            if letters in MONTHS:
-                letters = letters[:3]  # the source may say "Sep"
-            if len(name) > 1 and letters not in flat_source:
+            if len(name) > 1 and not _is_mentioned(name, words):
                 missing.add(name)
     return missing
+
+
+def _is_mentioned(name: str, words: str) -> bool:
+    """Whether a name is among the source's words, even if it's written as "Open AI" there.
+
+    Only whole words count, because "Intel" is also a part of "intelligence".
+    """
+    letters = _letters(name.lower())
+    if letters in SHORT_FORMS:
+        return True
+    if month := next((m for m in MONTHS if len(letters) > 2 and m.startswith(letters)), None):
+        pattern = f"({month}|{month[:4]}|{month[:3]})"  # "September", "Sept" or "Sep"
+    else:
+        pattern = " ?".join(letters.removesuffix("s")) + ENDINGS
+    return re.search(rf"\b{pattern}\b", words) is not None
 
 
 def _numbers(text: str) -> set[str]:

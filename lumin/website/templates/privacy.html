@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts %}
+
+{% block title %}Privacy, Lumin{% endblock %}
+{% block head %}
+<meta name="description" content="What Lumin stores about its readers, who helps to run it and how to delete everything.">
+{% endblock %}
+
+{% block page %}
+{{ parts.menu() }}
+<main class="text" id="content">
+  <h1>Privacy</h1>
+  <p class="lead">Lumin stores what it needs to send your email, and nothing else. No ads, no tracking and no cookies of its own.</p>
+
+  <h2>What is stored</h2>
+  <ul>
+    <li>Your email address, and your first name if you gave one.</li>
+    <li>Your words about what you want and don't want, and the settings that Lumin made of them.</li>
+    <li>Your schedule, and which stories you already got, so none comes twice.</li>
+  </ul>
+  <p>If you never confirm your address, all of it is deleted after a week. To stop people from misusing the forms, Lumin also counts how often one internet or email address is used in them. It keeps those only in a scrambled form, for two days.</p>
+
+  <h2>Who helps to run it</h2>
+  <ul>
+    <li><strong>Neon</strong> keeps the database, in Frankfurt.</li>
+    <li><strong>Vercel</strong> runs this website, and <strong>GitHub</strong> runs the programs that prepare the emails.</li>
+    <li><strong>Resend</strong> sends the emails and keeps a record of them for 30 days.</li>
+    <li><strong>Groq</strong> runs the AI. It gets your words, but never your name or address.</li>
+    <li><strong>Cloudflare</strong> checks that a person fills in the signup form. For that, it sees your internet address and some technical details of your browser, and it <a href="https://www.cloudflare.com/turnstile-privacy-policy/">uses them for nothing else</a>.</li>
+  </ul>
+  <p>Some of these companies are in the United States. Your data is never sold, and never given to anyone else.</p>
+
+  <h2>Your choices</h2>
+  <p>At the end of every issue, one link changes what is stored about you, and one unsubscribes you. The page with your settings also has a link that deletes everything at once.</p>
+  <p>For any question, write to Farzam Nasir on <a href="https://www.linkedin.com/in/farzam-nasir/">LinkedIn</a>.</p>
+</main>
+{{ parts.footer() }}
+{% endblock %}

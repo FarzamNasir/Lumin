@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["fra1"],
+  "functions": {
+    "lumin/website/app.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{.github/**,docs/**,migrations/**,tests/**,timer/**}"
+    }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "main": true,
+      "**": false
+    }
+  }
+}

@@ -37,6 +37,26 @@ NEWS_TYPES = {
     "report": "News reports",
 }
 
+# What else people call a whole topic or kind of news. Someone who avoids "opinions" wants no
+# analysis at all. Parts don't belong here: avoiding funding must not hide all other business news.
+ALSO_CALLED = {
+    "language-models": ("LLM",),
+    "open-models": ("open source model", "open weight model"),
+    "agents": ("agent",),
+    "coding": ("coding", "coding tool", "programming"),
+    "developer-tools": ("developer tool",),
+    "robotics": ("robot",),
+    "research": ("research", "research paper", "scientific paper", "paper"),
+    "safety": ("safety", "alignment"),
+    "policy": ("policy", "regulation", "law", "legislation"),
+    "business": ("business",),
+    "work": ("job",),
+    "launch": ("launch", "product launch", "new product"),
+    "how-to": ("tutorial", "how-to", "guide", "how-to guide"),
+    "course": ("course", "online course", "class"),
+    "analysis": ("opinion", "analysis", "op-ed", "commentary"),
+}
+
 # Not a kind of news. The newsroom gives it to subjects that people are talking about.
 TREND = "trend"
 

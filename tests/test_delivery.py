@@ -46,10 +46,11 @@ from lumin.delivery.render import IssueContent, Item, render, render_quiet_note
 from lumin.llm import LLMUnavailable, Tokens
 from lumin.matching.profile import Profile
 from lumin.readers import __main__ as readers_cli
-from lumin.readers import add_reader, change_schedule, profile_of, stop
+from lumin.readers import add_reader, capacity, change_schedule, profile_of, save_profile, stop
+from lumin.readers.signup import SignUp, sign_up, start
 from lumin.schedule import Frequency, Schedule
 from lumin.topics import TREND
-from tests.conftest import alembic_config
+from tests.conftest import alembic_config, avoid
 
 DAILY, WEEKDAYS, WEEKLY = Frequency.DAILY, Frequency.WEEKDAYS, Frequency.WEEKLY
 # A Friday. In Karachi, 8 am is 03:00 UTC.
@@ -129,11 +130,16 @@ class FakeAI:
         self.down = False
         self.poor = ()
         self.summary = "It is made by Acme."
+        self.reading = {}
 
     def ask(self, purpose, instructions, content, answer, max_output):
         if self.down:
             raise LLMUnavailable("down")
         self.used.append(Tokens(purpose, 1000, 200))
+        if purpose == "profile":
+            names = ("wishes", "interests", "topics", "companies", "news_types", "avoided")
+            nothing = dict.fromkeys(names, []) | {"technical": "unspecified"}
+            return answer.model_validate(nothing | self.reading)
         if purpose == "summary":
             stories = [
                 {
@@ -246,6 +252,7 @@ def world(delivery_engine):
         connection.execute(
             text("TRUNCATE sources, articles, stories, subscribers, usage_log, job_runs CASCADE")
         )
+        connection.execute(text("TRUNCATE attempts"))
     return World(delivery_engine)
 
 
@@ -627,6 +634,44 @@ def test_leaving_while_stories_are_being_chosen_sends_nothing(world):
     assert world.resend.requests == 0
 
 
+def forget(session, reader):
+    session.delete(reader)
+
+
+@pytest.mark.parametrize("timezone", ["Asia/Kolkata", "Asia/Kabul"])  # due before and after
+def test_deleting_everything_while_stories_are_being_chosen_sends_nothing(world, timezone):
+    reader, other = world.reader(), world.reader("zoe@x.test", Schedule(DAILY, timezone))
+    world.story()
+    real_ask = world.ai.ask
+
+    def disappear(*args):
+        world.ai.ask = real_ask
+        world.change(reader, forget)
+        return real_ask(*args)
+
+    world.ai.ask = disappear
+    stats = world.run()
+    assert (stats["failed"], stats["sent"]) == (0, 1)
+    assert [email["to"] for email in world.resend.arrived()] == [["zoe@x.test"]]
+    assert [person.id for person in world.get(Subscriber)] == [other]
+
+
+def test_deleting_everything_while_an_issue_is_being_sent_still_cancels_it(world):
+    reader = world.reader()
+    world.story()
+    real_send = Mailer.send
+
+    def disappear(self, *args, **options):
+        world.change(reader, forget)
+        return real_send(self, *args, **options)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Mailer, "send", disappear)
+        stats = world.run()
+    assert stats["failed"] == 0
+    assert world.resend.arrived() == []
+
+
 def test_a_new_schedule_does_not_restart_a_reader_who_left(world):
     reader = world.reader()
     world.change(reader, lambda s, r: stop(s, r, SubscriberStatus.UNSUBSCRIBED))
@@ -807,7 +852,7 @@ def test_the_allowance_counts_the_day_an_issue_arrives(world):
     world.reader()
     world.story()
     with world.sessions() as session, session.begin():
-        for number in range(job.MAX_EMAILS_PER_DAY):
+        for number in range(capacity.ISSUES_PER_DAY):
             other = Subscriber(
                 email=f"{number}@y.test",
                 name="",
@@ -828,6 +873,110 @@ def test_the_allowance_counts_the_day_an_issue_arrives(world):
                 )
             )
     assert world.run()["waiting"] == 1
+
+
+@pytest.mark.parametrize(("issues", "letters", "allowed"), [(80, 19, True), (80, 20, False)])
+def test_letters_and_issues_share_the_daily_limit(world, issues, letters, allowed):
+    world.reader()
+    world.story()
+    with world.sessions() as session, session.begin():
+        for purpose, sent in (("issue", issues), ("letter", letters)):
+            when = world.clock()
+            session.add(Usage(provider="resend", purpose=purpose, requests=sent, occurred_at=when))
+    assert world.run()["sent"] == (1 if allowed else 0)
+
+
+def test_letters_do_not_use_up_the_places_for_issues(world):
+    world.reader()
+    world.story()
+    with world.sessions() as session, session.begin():
+        letters = Usage(provider="resend", purpose="letter", requests=9, occurred_at=world.clock())
+        issues = Usage(provider="resend", purpose="issue", requests=89, occurred_at=world.clock())
+        session.add_all([letters, issues])
+    assert world.run()["sent"] == 1
+
+
+# ── People who signed up on the website ─────────────────────────────────────
+
+
+def test_a_waiting_reader_starts_when_there_is_room(world, monkeypatch):
+    monkeypatch.setattr(capacity, "ROOM_PER_DAY", 1)
+    world.story()
+    first = world.reader()
+    with world.sessions() as session, session.begin():
+        sign_up(session, SignUp("zoe@x.test", "Zoe", KARACHI, CHIPS), world.clock())
+        zoe = session.scalars(select(Subscriber).where(Subscriber.email == "zoe@x.test")).one()
+        start(session, zoe, world.clock())
+    stats = world.run()
+    assert (stats["started"], stats["waiting_list"]) == (0, 1)
+    world.change(first, lambda s, r: stop(s, r, SubscriberStatus.UNSUBSCRIBED))
+    stats = world.run()
+    assert (stats["started"], stats["waiting_list"]) == (1, 0)
+    assert [email["at"] for email in world.resend.arrived("zoe@x.test")] == [FRIDAY]
+
+
+def unread(world, reader, wants="robots", avoids="", **switches):
+    """Someone described what they want while the AI wasn't available."""
+    profile = Profile(wants=wants, avoids=avoids, **switches)
+    world.change(reader, lambda s, r: save_profile(s, r, profile, needs_reading=True))
+
+
+def test_a_new_description_is_read_before_the_next_issue(world):
+    unread(world, world.reader(), big_news=False, trends=False)
+    world.story("Robots walk", topics=["robotics"])
+    world.ai.reading = {"wishes": ["walking robots"], "topics": ["robotics"]}
+    world.run()
+    [email] = world.resend.arrived()
+    assert "You asked for walking robots" in email["text"]
+    [saved] = world.get(Preferences)
+    assert (saved.needs_reading, saved.topics) == (False, ["robotics"])
+    assert (saved.wants, saved.big_news, saved.trends) == ("robots", False, False)
+    world.run()
+    assert [use.purpose for use in world.ai.used].count("profile") == 1
+
+
+def test_stories_are_never_chosen_from_an_unread_description(world):
+    """The settings might still allow something that they no longer want to see."""
+    unread(world, world.reader(), avoids="chips")
+    world.story("A chip", importance=90)
+    world.ai.down = True
+    assert world.run()["waiting"] == 1
+    world.clock.now = FRIDAY - timedelta(minutes=30)
+    stats = world.run()
+    assert (stats["quiet"], stats["sent"], stats["failed"]) == (1, 0, 0)
+    [issue] = world.get(Issue)
+    assert (issue.status, issue.error) == (IssueStatus.SKIPPED, job.NOT_READ)
+    assert world.get(Subscriber)[0].next_send_at == FRIDAY + timedelta(days=1)
+
+    world.ai.down = False
+    world.ai.reading = {"wishes": ["robots"], "avoided": [avoid("chips")]}
+    world.story("Robots walk", hours_ago=0)
+    world.clock.now = FRIDAY + timedelta(hours=22)
+    world.run()
+    [email] = world.resend.arrived()
+    assert "Robots walk" in email["text"]
+    assert "A chip" not in email["text"]
+
+
+def test_a_description_that_changes_while_it_is_read_is_read_again(world):
+    reader = world.reader()
+    unread(world, reader, "robots")
+    world.story()
+    real_ask = world.ai.ask
+
+    def change_mind(*args):
+        world.ai.ask = real_ask
+        unread(world, reader, "chips")
+        return real_ask(*args)
+
+    world.ai.ask = change_mind
+    world.ai.reading = {"wishes": ["whatever they wrote"]}
+    world.run()
+    [saved] = world.get(Preferences)
+    assert (saved.wants, saved.wishes, saved.needs_reading) == ("chips", [], True)
+    world.run()
+    [saved] = world.get(Preferences)
+    assert (saved.wishes, saved.needs_reading) == (["whatever they wrote"], False)
 
 
 def test_logs_never_name_a_reader(world, caplog):
@@ -1069,9 +1218,7 @@ def cli(world, monkeypatch, capsys):
     monkeypatch.setattr(
         readers_cli,
         "_understand",
-        lambda session, options, wants, avoids, big_news: Profile(
-            wants=wants, avoids=avoids, big_news=options.big_news != "off"
-        ),
+        lambda session, wants, avoids: Profile(wants=wants, avoids=avoids),
     )
 
     def call(*arguments):
@@ -1094,6 +1241,12 @@ def test_managing_a_reader(cli, world):
     with world.sessions() as session:
         profile = profile_of(session, session.scalars(select(Subscriber)).one())
     assert (profile.wants, profile.avoids, profile.big_news) == ("chips", "crypto", False)
+    cli("change", "sam@x.test", "--trends", "off")
+    cli("change", "sam@x.test", "--wants", "robots")
+    with world.sessions() as session:
+        profile = profile_of(session, session.scalars(select(Subscriber)).one())
+    assert (profile.wants, profile.avoids) == ("robots", "crypto")
+    assert (profile.big_news, profile.trends) == (False, False)  # new words keep the switches
 
     cli("now", "sam@x.test")
     assert world.get(Subscriber)[0].next_send_at <= datetime.now(UTC)

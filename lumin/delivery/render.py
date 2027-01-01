@@ -9,10 +9,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from html import escape
-from urllib.parse import urlsplit
 
 from lumin.delivery.mailer import Email
-from lumin.newsroom.web import is_web_link
+from lumin.links import is_web_link, site_of
 from lumin.schedule import Frequency
 from lumin.topics import listed
 
@@ -91,7 +90,7 @@ def render_quiet_note(issue: IssueContent) -> Email:
     )
     text = f"{_greeting(issue)}\n\n{message}\n"
     body = (
-        _paragraph(escape(message), "padding:24px 32px 8px")
+        paragraph(escape(message), "padding:24px 32px 8px")
         + '<tr><td class="card" style="background:#ffffff;padding:8px 32px 32px">'
         + f'<a href="{escape(issue.manage_url)}" class="link" style="font-family:{FONT};'
         'font-size:15px;font-weight:600;color:#18181b">Change what you get</a></td></tr>'
@@ -110,10 +109,10 @@ def render_quiet_note(issue: IssueContent) -> Email:
 
 def _subject(issue: IssueContent, items: Sequence[Item]) -> str:
     lead = "Your week in AI: " if issue.frequency is Frequency.WEEKLY else ""
-    return _shorten(lead + " ".join(items[0].headline.split()), MAX_SUBJECT)
+    return shorten(lead + " ".join(items[0].headline.split()), MAX_SUBJECT)
 
 
-def _shorten(text: str, limit: int) -> str:
+def shorten(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     whole_words = text[:limit].rsplit(" ", 1)[0]
@@ -138,16 +137,12 @@ def _opening(issue: IssueContent) -> str:
     return f"{verb} {listed(parts)} {period}."
 
 
-def _site(url: str) -> str:
-    return (urlsplit(url).hostname or "").removeprefix("www.")
-
-
 def _first_sentence(text: str) -> str:
     # A full stop after a capital is usually an abbreviation, as in "U.S. Congress".
     return re.split(r"(?<=[^A-Z][.!?])\s+(?=[A-Z\"“])", text, maxsplit=1)[0]
 
 
-def _paragraph(content: str, padding: str) -> str:
+def paragraph(content: str, padding: str) -> str:
     return (
         f'<tr><td class="card body" style="background:#ffffff;{padding};font-family:{FONT};'
         f'font-size:15px;line-height:23px;color:#3f3f46">{content}</td></tr>'
@@ -185,7 +180,7 @@ def _story(item: Item, section: _Section) -> str:
         )
     details = [
         f'<a href="{url}" class="link" style="color:#18181b;font-weight:600">'
-        f"Read on {escape(_site(item.url))}</a>"
+        f"Read on {escape(site_of(item.url))}</a>"
     ]
     if item.reason and not short:
         details.append(escape(item.reason))
@@ -204,7 +199,7 @@ def _story(item: Item, section: _Section) -> str:
 
 def _html(issue: IssueContent, items: Sequence[Item]) -> str:
     greeting = f'<strong class="title" style="color:#18181b">{escape(_greeting(issue))}</strong>'
-    body = [_paragraph(f"{greeting} {escape(_opening(issue))}", "padding:24px 32px 0")]
+    body = [paragraph(f"{greeting} {escape(_opening(issue))}", "padding:24px 32px 0")]
     for section in _sections(issue):
         body.append(_heading(section.title))
         body += [_story(item, section) for item in section.items]
@@ -214,8 +209,21 @@ def _html(issue: IssueContent, items: Sequence[Item]) -> str:
 
 
 def _page(issue: IssueContent, title: str, preview: str, body: str, notice: str = "") -> str:
-    day = f"{issue.day:%A, %B} {issue.day.day}"
     manage, leave = escape(issue.manage_url), escape(issue.unsubscribe_url)
+    footer = f"""You get this {HOW_OFTEN[issue.frequency]}.
+<a href="{manage}" style="color:#fafafa">Change what you get</a> &nbsp;·&nbsp;
+<a href="{leave}" style="color:#fafafa">Unsubscribe</a>{notice}"""
+    return frame(title, f"{issue.day:%A, %B} {issue.day.day}", preview, body, footer)
+
+
+def frame(title: str, subtitle: str, preview: str, body: str, footer: str) -> str:
+    """The look that all of Lumin's emails share. `body` and `footer` are HTML."""
+    under_title = (
+        f'<p style="margin:4px 0 0;font-family:{FONT};font-size:14px;color:#a1a1aa">'
+        f"{escape(subtitle)}</p>"
+        if subtitle
+        else ""
+    )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -235,11 +243,12 @@ padding-right:0 !important }} }}
 .body {{ color:#d4d4d8 !important }}
 .muted, .muted h2 {{ color:#a1a1aa !important }}
 .line {{ border-color:#3f3f46 !important }}
+.button {{ background:#fafafa !important; color:#18181b !important }}
 }}
 </style>
 </head>
 <body class="back" style="margin:0;padding:0;background:#f4f4f5">
-<div style="display:none;max-height:0;overflow:hidden">{escape(_shorten(preview, 140))}</div>
+<div style="display:none;max-height:0;overflow:hidden">{escape(shorten(preview, 140))}</div>
 <table role="presentation" class="back" width="100%" cellpadding="0" cellspacing="0" \
 style="background:#f4f4f5"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" class="page" width="600" cellpadding="0" cellspacing="0" \
@@ -249,14 +258,12 @@ style="width:100%;max-width:600px">
 color:#a1a1aa">LUMIN</p>
 <h1 style="margin:6px 0 0;font-family:{FONT};font-size:24px;line-height:30px;font-weight:650;\
 color:#fafafa">{escape(title)}</h1>
-<p style="margin:4px 0 0;font-family:{FONT};font-size:14px;color:#a1a1aa">{day}</p>
+{under_title}
 </td></tr>
 {body}
 <tr><td style="background:#09090b;border-radius:0 0 12px 12px;padding:22px 32px;\
 font-family:{FONT};font-size:13px;line-height:20px;color:#a1a1aa">
-You get this {HOW_OFTEN[issue.frequency]}.
-<a href="{manage}" style="color:#fafafa">Change what you get</a> &nbsp;·&nbsp;
-<a href="{leave}" style="color:#fafafa">Unsubscribe</a>{notice}
+{footer}
 </td></tr>
 </table>
 </td></tr></table>

@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts %}
+
+{% block title %}Lumin, an AI news email that only sends what you asked for{% endblock %}
+{% block top_color %}#2c3e57{% endblock %}
+{% block head %}
+<meta name="description" content="Say what you want to read about in AI, and what you never want to see. Lumin finds it in {{ sources.values()|map('length')|sum }} sources and sends it at 8 am, free and without ads.">
+<meta property="og:title" content="The future, already filtered.">
+<meta property="og:description" content="An AI news email that only sends what you asked for.">
+<meta property="og:image" content="{{ address }}{{ static('pictures/share.jpg') }}">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="{{ address }}/">
+{% endblock %}
+
+{% block page %}
+<header class="hero">
+  {{ parts.scene("dawn", "dawn-tall", is_first=True, width="130vw") }}
+  {{ parts.menu("home") }}
+  <div class="sky">
+    <h1>The future, <span>already filtered.</span></h1>
+    <p class="lead">An AI news email that only sends what you asked for.</p>
+    {% if site_key %}
+    <form class="wish" id="start" action="/preview" method="post" data-checked>
+      <div class="field">
+        <label for="wants">What do you want to read about?</label>
+        <textarea id="wants" name="wants" rows="2" maxlength="{{ max_words }}" placeholder="New open models, robots, AI for coding" aria-describedby="start-help"></textarea>
+      </div>
+      <div class="field never">
+        <label for="avoids">Anything you never want to see?</label>
+        <textarea id="avoids" name="avoids" rows="2" maxlength="{{ max_words }}" placeholder="Funding rounds, a company, tutorials"></textarea>
+      </div>
+      <div class="go">
+        <p class="help" id="start-help">Free, with no account and no ads. Leave both empty for the day's biggest news.</p>
+        <button class="button" data-busy="Finding your stories">See what you'd get</button>
+      </div>
+      {{ parts.bot_check(site_key) }}
+    </form>
+    {% else %}
+    <p class="wish is-closed" id="start">Signing up isn't possible yet, because Lumin is still being set up. Please come back in a few days.</p>
+    {% endif %}
+  </div>
+</header>
+
+<main id="content">
+  {% if news.example %}
+  <section class="arrives">
+    <div class="inside">
+      <div class="says">
+        <h2>What arrives at&nbsp;8</h2>
+        <p>This is a real issue, made from the last three days for someone who wrote:</p>
+        <p class="wrote">{{ wants }}</p>
+        <p class="wrote struck"><span class="hidden">Never: </span>{{ never }}</p>
+        <p>Every story says why it's there and links to its source.</p>
+        <p><a href="/example">Open the whole issue</a></p>
+      </div>
+      <div class="issue"><iframe src="/example" title="An example issue" loading="lazy" scrolling="no" tabindex="-1"></iframe></div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="blocks">
+    {{ parts.scene("glow") }}
+    <div class="inside">
+      <h2>Never means never.</h2>
+      <p>Block a name, and everything that belongs to it goes too. Even when it's big news.</p>
+      <fieldset class="options">
+        <legend>Try one</legend>
+        {% for name, related in names_to_block %}
+        <label><input type="radio" name="blocked" value="{{ loop.index }}"{% if loop.first %} checked{% endif %}><span>{{ name }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <div class="gone" aria-live="polite">
+        {% for name, related in names_to_block %}
+        <ul data-for="{{ loop.index }}">
+          {% for term in related %}
+          <li>{{ term }}</li>
+          {% endfor %}
+        </ul>
+        {% endfor %}
+      </div>
+      <p>Lumin compares the names themselves, before any AI reads the news.</p>
+    </div>
+  </section>
+
+  <section class="sources">
+    <div class="inside">
+      <h2>{{ sources.values()|map('length')|sum }} sources, checked every three hours.</h2>
+      {% set intros = {"lab": "Announcements from", "journalism": "Reporting by", "expert": "Experts such as", "research": "Papers from", "video": "Videos by"} %}
+      <p class="names">
+        {% for kind, names in sources.items() %}
+        <span>{{ intros[kind] }}</span> {{ names[:-1]|join(", ") }} and {{ names[-1] }}.
+        {% endfor %}
+      </p>
+      {% if news.articles %}
+      <p>{{ news.articles }} articles came in over the last three days. You get the few that fit.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="often">
+    <div class="inside">
+      <h2>Daily, on weekdays or once a week.</h2>
+      <div class="week">
+        <div class="days" aria-hidden="true">
+          {% for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] %}
+          <span>{{ day }}</span>
+          {% endfor %}
+        </div>
+        {% set rows = {
+          "daily": ("Every day", "Up to 6 stories"),
+          "weekdays": ("Weekdays", "Up to 8 on Monday, then 6"),
+          "weekly": ("Weekly", "Up to 10, on a day you choose"),
+        } %}
+        {% for frequency, counts in week.items() %}
+        <div class="row">
+          <h3>{{ rows[frequency.value][0] }}</h3>
+          <p>{{ rows[frequency.value][1] }}</p>
+          <div class="days suns" aria-hidden="true">
+            {% for count in counts %}
+            <span>{% if count %}<span class="sun of-{{ count }}">{{ count }}</span>{% endif %}</span>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      <p class="after">On a quiet day, nothing comes at all.</p>
+    </div>
+  </section>
+
+  <section class="maker">
+    <div class="inside">
+      <h2>Why it exists</h2>
+      <blockquote>
+        <p>Lumin started as a personal project to solve my own problem: I wanted a single, curated feed instead of checking 15 different sources every morning. It grew into something I think others can use too.</p>
+      </blockquote>
+      <p>Farzam Nasir <a href="https://www.linkedin.com/in/farzam-nasir/">LinkedIn</a> <a href="https://farzam-portfolio.vercel.app/">Portfolio</a></p>
+    </div>
+  </section>
+
+  <section class="begin">
+    {{ parts.scene("day", "day-low") }}
+    <div class="inside">
+      {% if news.has_room %}
+      <h2>Your first issue arrives <span data-first-issue>the next morning at&nbsp;8</span>.</h2>
+      <a class="button" href="#start">Say what you want</a>
+      {% else %}
+      <h2>There's a waiting list right now.</h2>
+      <p>Lumin is small and runs on free plans. Your first issue comes as soon as there's room.</p>
+      <a class="button" href="#start">Join the list</a>
+      {% endif %}
+    </div>
+  </section>
+</main>
+{{ parts.footer() }}
+{% endblock %}

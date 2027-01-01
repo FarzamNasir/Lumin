@@ -19,6 +19,7 @@ and that three companies in the U.S. tested it since Sep 28. Accuracy rose from 
         "Accuracy rose to 66%, OpenAI’s chief says. It was tested by 3 companies.",
         "Tests in the US were run by three companies.",
         "Three companies have tested it since September 28.",
+        "Three companies have tested it since Sept 28.",
         "The OpenAI-made model had a CEO-led launch.",
         "Researchers say accuracy rose from 4.4% to 66.0%.",
     ],
@@ -40,6 +41,23 @@ def test_faithful_summaries_pass(summary):
 )
 def test_invented_facts_are_caught(summary, invented):
     assert invented in unsupported_facts(summary, SOURCE)
+
+
+def test_a_name_may_have_another_ending():
+    """A real mistake: papers that say "LLM" lost their summaries, because those said "LLMs"."""
+    source = """An agent for any LLM, made by Open AI with Korean, Japanese and Iranian researchers
+    in December."""
+    summary = "It helps LLMs, says OpenAI. The authors are from Korea, Japan, Iran and the US."
+    assert unsupported_facts(summary, source) == set()
+    assert unsupported_facts("It was made in Dec.", source) == set()
+    assert unsupported_facts("It runs on GPUs in China.", source) == {"GPUs", "China"}
+
+
+def test_a_name_inside_another_word_does_not_count():
+    source = "A comparison of artificial intelligence, innovation and metadata in the market."
+    summary = "It names Intel, Nova and Meta, and began in Paris in March."
+    invented = {"Intel", "Nova", "Meta", "Paris", "March"}
+    assert unsupported_facts(summary, source) == invented
 
 
 def test_odd_hyphens_and_spaces_are_replaced():

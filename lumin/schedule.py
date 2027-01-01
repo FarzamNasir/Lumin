@@ -16,6 +16,9 @@ from zoneinfo import ZoneInfo, available_timezones
 DELIVERY_HOUR = 8
 MONDAY, SUNDAY = 0, 6
 
+# Issues are prepared this long before they are due.
+PREPARE_AHEAD = timedelta(hours=3)
+
 BIG_NEWS_LIMIT = 2
 
 # Late daily issues are dropped after this long, because the next one is close.
