@@ -4,30 +4,43 @@ version = "2.0.0"
 description = "A personal AI news email, matched to what each reader asks for."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
+# What every part needs, the website included. Vercel installs only these.
 dependencies = [
-    "alembic>=1.16,<2",
-    "fastembed>=0.7,<1", # small similarity model that runs on the CPU, for free
-    "feedparser>=6.0.12,<7",
+    "fastapi>=0.170,<1",
     "httpx>=0.28,<1",
-    "lxml>=5,<7",
+    "jinja2>=3.1,<4",
     "numpy>=2,<3",
     "pgvector>=0.4,<0.5",
     "psycopg[binary]>=3.2,<4",
     "pydantic-settings>=2.10,<3",
+    "python-multipart>=0.0.20,<1",
     "sqlalchemy>=2.1,<2.2",
-    "trafilatura>=2.0,<3",
     "tzdata",
 ]
 
 [dependency-groups]
+# Only for the jobs on GitHub and for database changes.
+jobs = [
+    "alembic>=1.16,<2",
+    "fastembed>=0.7,<1", # small similarity model that runs on the CPU, for free
+    "feedparser>=6.0.12,<7",
+    "lxml>=5,<7",
+    "trafilatura>=2.0,<3",
+]
 dev = [
+    { include-group = "jobs" },
+    "httpx2>=2.18,<3", # for the test client that opens the website's pages
     "pixeltable-pgserver>=0.7,<0.8", # a small private Postgres, so tests need no Docker
     "pytest>=8.4,<10",
     "ruff>=0.12,<1",
+    "uvicorn>=0.35,<1", # runs the website on your own computer
 ]
 
 [tool.uv]
 package = false
+
+[tool.vercel]
+entrypoint = "lumin.website.app:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -36,7 +49,6 @@ pythonpath = ["."]
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-extend-exclude = ["legacy"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "DTZ", "S", "T20"]

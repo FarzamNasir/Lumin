@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts %}
+
+{% block title %}About Lumin{% endblock %}
+{% block head %}
+<meta name="description" content="Who makes Lumin, how it chooses the news and what it costs.">
+{% endblock %}
+
+{% block page %}
+{{ parts.menu("about") }}
+<main class="text" id="content">
+  <h1>About Lumin</h1>
+  <p class="lead">Lumin started as a personal project to solve my own problem: I wanted a single, curated feed instead of checking 15 different sources every morning. It grew into something I think others can use too.</p>
+  <p>I'm Farzam Nasir. You'll find me on <a href="https://www.linkedin.com/in/farzam-nasir/">LinkedIn</a>, and my other work is in <a href="https://farzam-portfolio.vercel.app/">my portfolio</a>.</p>
+
+  <h2>How it chooses</h2>
+  <p>Every three hours, Lumin collects new articles from labs, newsrooms, researchers and people who explain AI well. It puts reports about the same event together, so you read each story once.</p>
+  <p>Then it goes through your list. First, everything you blocked is taken out. After that, an AI compares what is left with your own words, and only clear matches stay. If nothing is good enough, no email comes.</p>
+
+  <h2>What the AI writes</h2>
+  <p>The short texts are written by AI from the articles they link to. If one contains a name or a number that isn't in the article, it's thrown away. It can still get something wrong, so open the article when it matters.</p>
+
+  <h2>What it costs</h2>
+  <p>Nothing. There are no ads, no paid links and no accounts. It's a small project on free plans, so there's room for a limited number of readers, and a waiting list when it's full.</p>
+
+  <h2>Something wrong?</h2>
+  <p>Tell me on <a href="https://www.linkedin.com/in/farzam-nasir/">LinkedIn</a>, or open an issue in the <a href="https://github.com/FarzamNasir/Lumin/issues">source code</a>.</p>
+</main>
+{{ parts.footer() }}
+{% endblock %}

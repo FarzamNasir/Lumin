@@ -43,7 +43,7 @@ class Email:
     subject: str
     html: str
     text: str
-    unsubscribe_url: str
+    unsubscribe_url: str = ""  # empty for a letter that someone asked for, such as a confirmation
 
 
 class Mailer:
@@ -54,7 +54,11 @@ class Mailer:
         *,
         client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        attempts: int = ATTEMPTS,
+        max_wait: float = MAX_WAIT_SECONDS,
     ) -> None:
+        """Someone who waits for a web page needs fewer attempts and shorter waits."""
+        self._attempts, self._max_wait = attempts, max_wait
         self._client = client or httpx.Client(timeout=30)
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._sender = sender
@@ -68,12 +72,13 @@ class Mailer:
             "subject": email.subject,
             "html": email.html,
             "text": email.text,
+        }
+        if email.unsubscribe_url:
             # Gives mail apps a working unsubscribe button of their own.
-            "headers": {
+            body["headers"] = {
                 "List-Unsubscribe": f"<{email.unsubscribe_url}>",
                 "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-            },
-        }
+            }
         if send_at:
             body["scheduled_at"] = send_at.isoformat()
         return self._call("POST", "/emails", json=body, headers={"Idempotency-Key": key})["id"]
@@ -93,7 +98,7 @@ class Mailer:
     def _call(
         self, method: str, path: str, *, json: dict | None = None, headers: dict | None = None
     ) -> dict:
-        for attempt in range(1, ATTEMPTS + 1):
+        for attempt in range(1, self._attempts + 1):
             wait = 2.0**attempt
             try:
                 response = self._client.request(
@@ -106,7 +111,7 @@ class Mailer:
                     return response.json()
                 reason = self._explain(response)
                 wait = float(response.headers.get("retry-after", wait))
-            if attempt < ATTEMPTS and wait <= MAX_WAIT_SECONDS:
+            if attempt < self._attempts and wait <= self._max_wait:
                 log.warning("Resend: %s, waiting %.0fs", reason, wait)
                 self._sleep(wait)
             else:

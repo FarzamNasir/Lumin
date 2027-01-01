@@ -16,7 +16,8 @@ import numpy as np
 
 from lumin.db.models import Section
 from lumin.llm import LLM, Answer, LLMUnavailable, UnusableAnswer
-from lumin.matching.blocking import is_blocked, mentions
+from lumin.matching.blocking import is_blocked
+from lumin.matching.names import mentions
 from lumin.matching.profile import Profile
 from lumin.matching.shelf import Candidate
 from lumin.newsroom.grouping import embed
@@ -173,6 +174,8 @@ fit: how well the story meets that wish, 0 to 10. If the wish is specific: 9-10 
 such as "new models", "major research" or "anything important", every story of that kind matches, \
 and its importance decides: 60 or more is 8-9, 45-59 is 7, 35-44 is 6, under 35 is 4-5. If wish \
 is 0, fit is 0.
+Every part of a wish counts. For "new open models", the headline or summary has to say that the \
+model is open. If it doesn't, fit is at most 5, whatever its topics are.
 An entry marked TRENDING is a subject that people in AI are talking about, not an event. Rate it \
 the same way, but for a broad wish give it 7.
 
@@ -218,15 +221,31 @@ def pick(
 ) -> list[Pick]:
     """The stories for one issue: personal ones, big news, then trends. May be empty.
 
-    Trends only join an issue that has a story, because they can wait for the next one.
     With `must_use_ai`, an AI problem is raised instead of using the simpler ranking, so
     the caller can decide whether to wait.
     """
     allowed = [story for story in stories if not is_blocked(story, profile)]
     ranked = shortlist(rank(allowed, profile, period))
+    return choose(ranked, profile, period, llm, trends, must_use_ai=must_use_ai)
+
+
+def choose(
+    ranked: Sequence[Ranked],
+    profile: Profile,
+    period: Period,
+    llm: LLM | None,
+    trends: Sequence[Candidate] = (),
+    *,
+    must_use_ai: bool = False,
+    min_fit: int = MIN_FIT,
+) -> list[Pick]:
+    """Fill an issue from a shortlist that has nothing blocked in it.
+
+    Trends only join an issue that has a story, because they can wait for the next one.
+    """
     if not ranked:
         return []
-    allowed_trends = [trend for trend in trends if not is_blocked(trend, profile)]
+    allowed_trends = [t for t in trends if profile.trends and not is_blocked(t, profile)]
     allowed_trends = allowed_trends[:MAX_TRENDS_RATED]
 
     ratings = None
@@ -260,7 +279,7 @@ def pick(
             if rating is None:
                 continue
             wish = _wish(rating.wish, profile)
-            if rating.fit >= MIN_FIT and (wish or profile.is_open):
+            if rating.fit >= min_fit and (wish or profile.is_open):
                 weight = period.importance_weight - 0.1
                 score = (1 - weight) * 10 * min(10, rating.fit) + weight * item.story.importance
                 reason = f"You asked for {wish}" if wish else _plain_reason(item.story, profile)

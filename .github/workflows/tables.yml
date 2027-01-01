@@ -1,0 +1,33 @@
+# Updates the tables as soon as a change to them is merged. The website goes live within a
+# minute or two of a merge, and would otherwise wait for the next job to do this.
+name: Tables
+
+on:
+  push:
+    branches: [main]
+    paths: ["migrations/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tables
+  cancel-in-progress: false
+
+jobs:
+  tables:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked --no-dev --group jobs
+      - name: Update the tables
+        run: uv run --no-sync python -m lumin.db
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

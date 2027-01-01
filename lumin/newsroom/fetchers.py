@@ -15,15 +15,9 @@ import trafilatura
 from lxml import etree
 from lxml import html as lxml_html
 
+from lumin.links import is_web_link
 from lumin.logs import safe_error
-from lumin.newsroom.web import (
-    MIN_ARTICLE_CHARS,
-    article_text,
-    clean_url,
-    fetch,
-    html_to_text,
-    is_web_link,
-)
+from lumin.newsroom.web import MIN_ARTICLE_CHARS, article_text, clean_url, fetch, html_to_text
 
 log = logging.getLogger(__name__)
 

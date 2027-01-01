@@ -53,7 +53,8 @@ def fresh_database(server_url: URL):
     created: list[str] = []
 
     def create(name: str) -> URL:
-        name = f"lumin_test_{name}"
+        # The process number lets several test runs share one server.
+        name = f"lumin_test_{os.getpid()}_{name}"
         with admin.connect() as connection:
             connection.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
             connection.execute(text(f'CREATE DATABASE "{name}"'))
@@ -84,3 +85,8 @@ def session(engine: Engine) -> Iterator[Session]:
         with Session(connection, join_transaction_mode="create_savepoint") as session:
             yield session
         outer.rollback()
+
+
+def avoid(thing, *words):
+    """How the AI describes one thing that a reader avoids."""
+    return {"thing": thing, "words": words}

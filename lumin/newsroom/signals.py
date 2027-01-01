@@ -13,8 +13,9 @@ from datetime import datetime, timedelta
 import httpx
 from lxml import html as lxml_html
 
+from lumin.links import is_web_link
 from lumin.newsroom.fetchers import Request, entry_date, parse_date, parse_feed
-from lumin.newsroom.web import clean_url, fetch, is_web_link
+from lumin.newsroom.web import clean_url, fetch
 
 WINDOW = timedelta(days=7)
 # New projects and models can stay popular for longer than a news story.

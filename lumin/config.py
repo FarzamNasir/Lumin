@@ -18,7 +18,13 @@ class Settings(BaseSettings):
     llm_model: str = "openai/gpt-oss-120b"
     resend_api_key: SecretStr = SecretStr("")
     sender: str = "Lumin <news@luminnews.dev>"
-    base_url: str = "https://luminnews.dev"  # the website, for links in emails
+    # The website, for links in emails. Never taken from a request, because those can lie.
+    base_url: str = "https://luminnews.dev"
+
+    # Cloudflare Turnstile, which keeps programs from signing people up. Without these two,
+    # nobody can sign up.
+    turnstile_site_key: str = ""
+    turnstile_secret_key: SecretStr = SecretStr("")
 
     @property
     def sqlalchemy_url(self) -> URL:

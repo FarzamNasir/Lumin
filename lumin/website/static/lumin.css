@@ -1,0 +1,1654 @@
+/* Lumin's website.
+
+   The start page is a morning. The same landscape is there three times: in the mist before dawn,
+   in the red glow, and in full light at 8, when the email arrives. Every colour comes from it.
+   Red is only for what you never want to see, and gold only for an issue. */
+
+@font-face {
+  font-family: Onest;
+  src: url("fonts/onest-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+D, U+20-7E, U+A0-A3, U+A5, U+A7-AB, U+AE-B4, U+B6-FF, U+131, U+152-153,
+    U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026,
+    U+2039-203A, U+20AC, U+2122, U+2212;
+}
+
+@font-face {
+  font-family: Onest;
+  src: url("fonts/onest-latin-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+100-130, U+132-151, U+154-17F, U+1E00-1EFF, U+20B4, U+20B8, U+20BA, U+20BD;
+}
+
+:root {
+  color-scheme: light;
+
+  --font: Onest, "Segoe UI", system-ui, sans-serif;
+
+  /* From night to day */
+  --night: oklch(29% 0.045 257);
+  --mist: oklch(44% 0.058 253);
+  --haze: oklch(62% 0.054 251);
+  --dune: oklch(90% 0.027 249);
+  --day: oklch(97% 0.008 248);
+  --light: oklch(99.2% 0.003 248);
+  --sun: oklch(86% 0.105 78);
+
+  /* What you never want to see */
+  --ember: oklch(22% 0.038 14);
+  --red: oklch(47% 0.13 27);
+  --spark: oklch(70% 0.155 33);
+  --blush: oklch(94% 0.018 40);
+
+  /* Text */
+  --ink: oklch(25% 0.04 257);
+  --ink-soft: oklch(44% 0.042 255);
+  --on-dark-soft: oklch(87% 0.02 248);
+
+  --line: oklch(86% 0.018 250);
+  --edge: oklch(60% 0.035 252); /* around things that people type in or press */
+  --shade: oklch(26% 0.05 256 / 0.34);
+
+  --hero: clamp(2.875rem, min(9.6vw, 12svh), 7.5rem);
+  --finale: clamp(2.875rem, 1.1rem + 5.9vw, 5.5rem);
+  --display: clamp(2.5rem, 1.6rem + 3vw, 4.25rem);
+  --title: clamp(1.5rem, 1.35rem + 0.6vw, 1.875rem);
+  --lead: clamp(1.1875rem, 1.1rem + 0.4vw, 1.4375rem);
+  --body: 1.0625rem;
+  --small: 0.9375rem;
+
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.75rem;
+  --s4: 1rem;
+  --s5: 1.5rem;
+  --s6: 2.5rem;
+  --s7: 4rem;
+  --s8: 6rem;
+  --s9: 9rem;
+
+  --gutter: clamp(1.25rem, 4vw, 4rem);
+  --wide: 88rem;
+  --round: 0.75rem;
+  --dune-height: 3.6vw;
+  --round-big: 1.25rem;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* ── Everything ─────────────────────────────────────────────────────────── */
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+html {
+  overflow-x: clip;
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: clip;
+  margin: 0;
+  background: var(--light);
+  color: var(--ink);
+  font: 400 var(--body) / 1.6 var(--font);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+h1,
+h2 {
+  font-size: var(--display);
+  line-height: 1.06;
+  letter-spacing: -0.032em;
+}
+
+p,
+ul,
+blockquote,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+ul {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: color-mix(in oklab, currentcolor 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+
+a:hover {
+  text-decoration-color: currentcolor;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus, var(--mist));
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: var(--gutter);
+  transform: translateY(-200%);
+  padding: var(--s3) var(--s5);
+  border-radius: 0 0 var(--round) var(--round);
+  background: var(--light);
+  color: var(--ink);
+}
+
+.skip:focus {
+  transform: none;
+}
+
+.menu,
+.sky,
+.inside {
+  width: min(100% - 2 * var(--gutter), var(--wide));
+  margin-inline: auto;
+}
+
+.menu {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 4.5rem;
+}
+
+.menu a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.menu a:hover {
+  text-decoration: underline;
+}
+
+.menu .name {
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+/* A picture behind everything else */
+.scene img {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 40% 62%;
+}
+
+.footer {
+  background: var(--dune);
+  font-size: var(--small);
+}
+
+.footer .inside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s6);
+  padding-block: var(--s5);
+}
+
+.footer p span {
+  color: var(--red);
+}
+
+.footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s5);
+}
+
+.footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+/* ── Buttons and fields ─────────────────────────────────────────────────── */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.25rem;
+  padding: 0 var(--s5);
+  border: 0;
+  border-radius: var(--round);
+  background: var(--ink);
+  color: var(--light);
+  font: 600 var(--body) / 1.2 var(--font);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--mist);
+}
+
+.button:active {
+  transform: translateY(1px);
+}
+
+.button[aria-disabled="true"] {
+  background: var(--mist);
+  cursor: progress;
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes breathe {
+  to {
+    opacity: 0.72;
+  }
+}
+
+.button.is-quiet {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+  color: var(--ink);
+}
+
+.button.is-quiet:hover {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+label,
+legend,
+.field h3 {
+  padding: 0;
+  font-size: var(--small);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+input:not([type="radio"], [type="checkbox"]),
+select,
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  margin: var(--s2) 0 0;
+  padding: 0.6875rem 0.875rem;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--round);
+  background: var(--light);
+  color: var(--ink);
+  font: 400 var(--body) / 1.45 var(--font);
+}
+
+textarea {
+  field-sizing: content;
+  min-height: calc(var(--rows, 3) * 1.45em + 1.5rem);
+  max-height: 22rem;
+  resize: vertical;
+}
+
+select {
+  cursor: pointer;
+}
+
+::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--ink);
+}
+
+.never {
+  --focus: var(--red);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--red) !important;
+}
+
+.help {
+  margin-top: var(--s2);
+  color: var(--ink-soft);
+  font-size: var(--small);
+  line-height: 1.45;
+}
+
+.help:empty {
+  display: none;
+}
+
+.is-problem {
+  color: var(--red);
+}
+
+/* One choice out of a few, side by side */
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.options legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--s1);
+}
+
+.options label {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.options span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1.125rem;
+  border-radius: var(--round);
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+  font-weight: 500;
+}
+
+.options :hover + span {
+  box-shadow: inset 0 0 0 1.5px currentcolor;
+}
+
+.options :checked + span {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--light);
+}
+
+.options :focus-visible + span {
+  outline: 3px solid var(--focus, var(--mist));
+  outline-offset: 3px;
+}
+
+/* The day only matters for a weekly email. */
+form:not(:has([name="frequency"][value="weekly"]:checked)) .on-weekly {
+  display: none;
+}
+
+/* ── Start page: before dawn ────────────────────────────────────────────── */
+
+.hero,
+.blocks,
+.sources,
+.begin,
+.message {
+  position: relative;
+  isolation: isolate;
+}
+
+/* Everything is in the middle, and below it stands the traveller. */
+.hero {
+  --focus: var(--light);
+  --ground: max(5rem, 16svh); /* from the traveller's feet down to the night */
+  --picture: max(128.2vw, 125svh);
+
+  min-height: 100svh;
+  padding-bottom: max(9rem, 28svh);
+  overflow: clip;
+  background: color-mix(in oklab, var(--mist), var(--haze));
+  color: var(--light);
+  text-align: center;
+}
+
+/* In the picture, the traveller stands 39% from the left, and the picture goes on for another
+   19.1% of its width below the feet. */
+.hero .scene img {
+  inset: auto auto calc(var(--ground) - 0.191 * var(--picture)) calc(50% - 0.39 * var(--picture));
+  width: var(--picture);
+  height: auto;
+  max-width: none;
+  mask-image: linear-gradient(transparent, var(--ink) 34%);
+}
+
+/* Night above and below, and the first light in between */
+.hero .scene::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(to top, var(--night), transparent 9rem),
+    linear-gradient(
+      color-mix(in oklab, var(--night) 72%, transparent),
+      color-mix(in oklab, var(--night) 30%, transparent) 46%,
+      transparent 72%
+    );
+}
+
+/* The same distance from the top, however much someone writes */
+.sky {
+  padding-top: max(var(--s2), 50svh - 23.25rem);
+}
+
+.sky h1 {
+  font-size: var(--hero);
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+}
+
+.sky h1 span {
+  display: block;
+}
+
+.sky .lead {
+  margin-top: var(--s4);
+  font-size: var(--lead);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+/* Two questions on one pane of glass. What you want is on the blue side of the picture, and
+   what you never want to see is on the red one. */
+.wish {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 58rem);
+  margin: clamp(var(--s5), 4.4svh, 3rem) auto 0;
+  padding: var(--s3);
+  border: 1px solid color-mix(in oklab, var(--light) 17%, transparent);
+  border-radius: calc(var(--round) + var(--s3));
+  background: linear-gradient(
+        100deg,
+        color-mix(in oklab, var(--haze) 18%, transparent),
+        transparent 42% 56%,
+        color-mix(in oklab, var(--red) 30%, transparent)
+      )
+      border-box,
+    color-mix(in oklab, var(--night) 60%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--light) 20%, transparent),
+    0 2rem 4rem -1.5rem color-mix(in oklab, var(--night) 62%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  text-align: left;
+  scroll-margin-top: 55svh;
+}
+
+.wish .field {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border-radius: var(--round);
+}
+
+.wish .never {
+  --focus: var(--spark);
+}
+
+/* The line between the two questions */
+.wish .never::before {
+  content: "";
+  position: absolute;
+  inset: var(--s3) auto var(--s3) 0;
+  width: 1px;
+  background: color-mix(in oklab, var(--light) 20%, transparent);
+}
+
+.wish .field:focus-within + .never::before {
+  visibility: hidden;
+}
+
+.wish .field:hover {
+  background: color-mix(in oklab, var(--light) 5%, transparent);
+}
+
+.wish .field:focus-within {
+  background: color-mix(in oklab, var(--light) 9%, transparent);
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+/* The label and the text fill the whole field, so that a click anywhere in it works. */
+.wish label {
+  padding: var(--s3) var(--s4) var(--s1);
+  cursor: text;
+}
+
+.wish textarea {
+  align-self: stretch;
+  min-height: calc(2.8em + var(--s3));
+  max-height: 14rem;
+  margin: 0;
+  padding: 0 var(--s4) var(--s3);
+  border: 0;
+  border-radius: var(--round);
+  background: none;
+  color: var(--light);
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  resize: none;
+}
+
+.wish textarea:focus-visible {
+  outline: none;
+}
+
+.wish ::placeholder {
+  color: color-mix(in oklab, var(--on-dark-soft) 92%, var(--haze));
+}
+
+.wish .go {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4) var(--s5);
+  margin-top: var(--s2);
+}
+
+.wish .go .help {
+  margin: 0;
+  padding-inline: var(--s4);
+  color: var(--on-dark-soft);
+}
+
+.wish .button {
+  background: var(--light);
+  color: var(--ink);
+}
+
+.wish .button:hover {
+  background: var(--dune);
+}
+
+.wish .is-problem {
+  grid-column: 1 / -1;
+  margin-top: var(--s3);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--round);
+  background: var(--blush);
+  color: var(--red);
+}
+
+.wish noscript {
+  grid-column: 1 / -1;
+}
+
+/* Below the button that waits for it */
+.wish .bot-check {
+  grid-column: 2;
+  justify-self: end;
+  width: 18.75rem;
+}
+
+.bot-check.is-asking {
+  margin-top: var(--s3);
+}
+
+.wish.is-closed {
+  display: block;
+  padding: var(--s5);
+  text-align: center;
+}
+
+/* ── Start page: the email ──────────────────────────────────────────────── */
+
+.arrives {
+  --focus: var(--light);
+
+  background: var(--night);
+  color: var(--light);
+}
+
+.arrives .inside {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--s7);
+  padding-top: var(--s9);
+}
+
+.says {
+  position: sticky;
+  top: var(--s8);
+  align-self: start;
+  max-width: 30rem;
+  padding-bottom: var(--s8);
+}
+
+.says h2 {
+  text-wrap: wrap;
+}
+
+.says p {
+  margin-top: var(--s5);
+  color: var(--on-dark-soft);
+  font-size: var(--lead);
+  line-height: 1.5;
+}
+
+.says .wrote {
+  margin-top: var(--s4);
+  color: var(--light);
+  font-size: var(--title);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.struck {
+  text-decoration: line-through;
+  text-decoration-color: var(--spark);
+  text-decoration-thickness: 0.12em;
+}
+
+.issue {
+  justify-self: end;
+  width: min(100%, 37.5rem);
+  height: 58rem;
+  overflow: hidden;
+  border-radius: 0.75rem 0.75rem 0 0;
+  mask-image: linear-gradient(var(--ink) 72%, transparent);
+}
+
+/* The email brings its own margins, which aren't needed here. */
+.issue iframe {
+  display: block;
+  width: calc(100% + 1.5rem);
+  height: calc(100% + 1.5rem);
+  margin: -1.5rem -0.75rem 0;
+  border: 0;
+}
+
+/* ── Start page: the red glow ───────────────────────────────────────────── */
+
+.blocks {
+  --focus: var(--light);
+
+  background: var(--ember);
+  color: var(--light);
+}
+
+.blocks .scene img {
+  object-position: 62% 50%;
+}
+
+.blocks .scene::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 22rem;
+  background: linear-gradient(var(--night), transparent);
+}
+
+.blocks .inside {
+  padding-block: 14rem calc(var(--s9) + var(--dune-height));
+}
+
+.blocks p {
+  max-width: 34rem;
+  margin-top: var(--s5);
+  color: var(--blush);
+  font-size: var(--lead);
+  line-height: 1.5;
+}
+
+.blocks .options {
+  margin-top: var(--s6);
+}
+
+.blocks .options span {
+  box-shadow: inset 0 0 0 1.5px var(--spark);
+}
+
+.blocks .options :checked + span {
+  background: var(--light);
+  color: var(--ember);
+}
+
+.gone {
+  --names: clamp(2.75rem, 1rem + 6.4vw, 7rem);
+
+  min-height: calc(2 * 1.12 * var(--names));
+  margin-top: var(--s6);
+}
+
+.gone ul {
+  display: none;
+  flex-wrap: wrap;
+  gap: 0 0.34em;
+  font-size: var(--names);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+}
+
+.blocks:has([value="1"]:checked) [data-for="1"],
+.blocks:has([value="2"]:checked) [data-for="2"],
+.blocks:has([value="3"]:checked) [data-for="3"],
+.blocks:has([value="4"]:checked) [data-for="4"] {
+  display: flex;
+}
+
+.gone li {
+  position: relative;
+}
+
+.gone li::after {
+  content: "";
+  position: absolute;
+  inset: 54% -0.06em auto;
+  height: 0.075em;
+  background: var(--spark);
+  transform-origin: left;
+  animation: strike 0.45s var(--ease) both;
+}
+
+.gone li:nth-child(2)::after {
+  animation-delay: 0.08s;
+}
+
+.gone li:nth-child(3)::after {
+  animation-delay: 0.16s;
+}
+
+.gone li:nth-child(4)::after {
+  animation-delay: 0.24s;
+}
+
+.gone li:nth-child(5)::after {
+  animation-delay: 0.32s;
+}
+
+.gone li:nth-child(n + 6)::after {
+  animation-delay: 0.4s;
+}
+
+@keyframes strike {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* ── Start page: daylight ───────────────────────────────────────────────── */
+
+/* The day begins with the top of a dune: a small part of a very wide circle. */
+.sources {
+  margin-top: calc(-1 * var(--dune-height));
+  background: linear-gradient(var(--day), var(--day)) 0 var(--dune-height) no-repeat;
+}
+
+.sources::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -35% auto -15%;
+  height: calc(5 * var(--dune-height));
+  border-radius: 50%;
+  background: var(--day);
+}
+
+.sources .inside {
+  padding-block: calc(var(--s8) + var(--dune-height)) var(--s9);
+}
+
+.names {
+  max-width: 68rem;
+  margin-top: var(--s6);
+  font-size: clamp(1.375rem, 1.05rem + 1.35vw, 2.125rem);
+  font-weight: 500;
+  line-height: 1.42;
+  letter-spacing: -0.018em;
+}
+
+.names span {
+  color: var(--ink-soft);
+}
+
+.names + p {
+  margin-top: var(--s6);
+  color: var(--ink-soft);
+  font-size: var(--lead);
+}
+
+.often {
+  background: linear-gradient(var(--day), var(--light));
+}
+
+.often .inside {
+  padding-block: 0 var(--s9);
+}
+
+/* A name on the left, and its seven mornings on the right */
+.week {
+  --names-width: 13rem;
+
+  margin-top: var(--s6);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  color: var(--ink-soft);
+  font-size: var(--small);
+  font-weight: 500;
+  text-align: center;
+}
+
+.week > .days {
+  margin-left: var(--names-width);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: var(--names-width) minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  border-bottom: 1.5px solid var(--mist);
+}
+
+.row h3 {
+  align-self: end;
+  font-size: var(--lead);
+}
+
+.row p {
+  padding-bottom: var(--s3);
+  color: var(--ink-soft);
+  font-size: var(--small);
+  line-height: 1.35;
+}
+
+.suns {
+  grid-area: 1 / 2 / span 2;
+  align-items: end;
+  height: 7rem;
+}
+
+.suns > span {
+  container-type: inline-size;
+}
+
+/* Each issue is a sunrise, and the more stories it has, the bigger. */
+.sun {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  width: var(--size);
+  height: calc(var(--size) / 2);
+  margin-inline: auto;
+  padding-bottom: 0.25rem;
+  border-radius: var(--size) var(--size) 0 0;
+  background: var(--sun);
+  color: var(--ink);
+  font-size: var(--title);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.of-6 {
+  --size: min(6rem, 78cqi);
+}
+
+.of-8 {
+  --size: min(8rem, 92cqi);
+}
+
+.of-10 {
+  --size: min(9.5rem, 100cqi);
+}
+
+.often .after {
+  margin-top: var(--s5);
+  color: var(--ink-soft);
+  font-size: var(--lead);
+}
+
+.maker .inside {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: var(--s5) var(--s7);
+  padding-block: var(--s7) var(--s8);
+}
+
+.maker blockquote {
+  font-size: var(--title);
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+}
+
+.maker .inside > p,
+.leave p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s5);
+}
+
+.maker .inside > p {
+  grid-column: 2;
+}
+
+.begin {
+  min-height: max(56vw, 44rem);
+}
+
+.begin .scene::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(var(--light), transparent 30%),
+    linear-gradient(to top, var(--dune), transparent 14%);
+}
+
+.begin .inside {
+  padding-top: var(--s7);
+}
+
+.begin h2 {
+  max-width: 15ch;
+  font-size: var(--finale);
+}
+
+.begin p {
+  max-width: 30rem;
+  margin-top: var(--s5);
+  font-size: var(--lead);
+  line-height: 1.5;
+}
+
+.begin .button {
+  margin-top: var(--s6);
+}
+
+/* ── A page that says one thing ─────────────────────────────────────────── */
+
+.message {
+  min-height: 100svh;
+}
+
+.message.is-dawn {
+  --focus: var(--light);
+
+  background: var(--mist);
+  color: var(--light);
+}
+
+.message.is-dawn .scene::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(var(--mist), transparent 62%);
+}
+
+.message.is-day {
+  background: var(--light);
+}
+
+.message main {
+  width: min(100% - 2 * var(--gutter), var(--wide));
+  margin-inline: auto;
+  padding-top: clamp(var(--s4), 6svh, var(--s7));
+}
+
+.message p {
+  max-width: 38rem;
+  margin-top: var(--s4);
+  font-size: var(--lead);
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s4) var(--s5);
+  margin-top: var(--s5);
+}
+
+.actions a:not(.button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 500;
+}
+
+.is-dawn .button {
+  background: var(--light);
+  color: var(--ink);
+}
+
+.is-dawn .button:hover {
+  background: var(--dune);
+}
+
+/* ── The preview ────────────────────────────────────────────────────────── */
+
+/* Full light behind the top of the page */
+.morning {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 46rem;
+  mask-image: linear-gradient(var(--ink) 45%, transparent);
+}
+
+.morning img {
+  object-position: 50% 78%;
+}
+
+.preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 25rem);
+  grid-template-rows: repeat(3, auto) 1fr;
+  gap: 0 clamp(var(--s6), 6vw, var(--s8));
+  width: min(100% - 2 * var(--gutter), var(--wide));
+  margin-inline: auto;
+  padding-block: var(--s5) var(--s8);
+}
+
+.preview > * {
+  grid-column: 1;
+  max-width: 46rem;
+}
+
+.preview header > p {
+  margin-top: var(--s3);
+  font-size: var(--lead);
+}
+
+.understood {
+  margin-top: var(--s6);
+}
+
+.understood h2 {
+  font-size: var(--small);
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+
+.understood ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.9em;
+  margin-block: var(--s1) var(--s4);
+  font-size: var(--title);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+
+.understood .is-long {
+  font-size: var(--body);
+  line-height: 1.6;
+  letter-spacing: 0;
+}
+
+.understood li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.is-never li {
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+  text-decoration-thickness: 0.1em;
+}
+
+.preview .stories,
+.preview .words {
+  margin-top: var(--s7);
+}
+
+.stories > h2,
+.words > h2,
+.sheet h2 {
+  font-size: var(--title);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.stories li {
+  padding-block: var(--s5);
+  border-bottom: 1px solid var(--line);
+}
+
+.stories li:last-child {
+  border: 0;
+}
+
+.stories h3 {
+  font-size: 1.25rem;
+  line-height: 1.32;
+  letter-spacing: -0.012em;
+}
+
+.stories h3 a {
+  text-decoration-color: transparent;
+}
+
+.stories h3 a:hover {
+  text-decoration-color: currentcolor;
+}
+
+.stories li p {
+  margin-top: var(--s2);
+}
+
+.stories .from {
+  color: var(--ink-soft);
+  font-size: var(--small);
+}
+
+.stories.is-short li {
+  padding-block: var(--s3);
+}
+
+.stories.is-short h3 {
+  font-size: var(--body);
+}
+
+.sheet {
+  grid-area: 1 / 2 / -1;
+  align-self: start;
+  padding: var(--s5);
+  border-radius: var(--round-big);
+  background: var(--light);
+  box-shadow: 0 0 0 1px var(--line), 0 2rem 3rem -2rem var(--shade);
+}
+
+.sheet .field,
+.words .field,
+.settings .field + .field {
+  margin-top: var(--s5);
+}
+
+.sheet > .button {
+  width: 100%;
+  margin-top: var(--s5);
+}
+
+.words > .button {
+  margin-top: var(--s5);
+}
+
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+.ideas button {
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--day);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: 500 var(--small) / 1.3 var(--font);
+  cursor: pointer;
+}
+
+.ideas button:hover {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.ideas button:active {
+  transform: translateY(1px);
+}
+
+.ideas [aria-pressed="true"] {
+  background: var(--mist);
+  box-shadow: none;
+  color: var(--light);
+}
+
+/* On a large screen, the signup is always in view. */
+@media (min-width: 64.01rem) {
+  .preview .actions .button {
+    display: none;
+  }
+}
+
+@media (min-width: 64.01rem) and (min-height: 45rem) {
+  .sheet {
+    position: sticky;
+    top: var(--s5);
+  }
+}
+
+/* ── Settings ───────────────────────────────────────────────────────────── */
+
+.settings {
+  width: min(100% - 2 * var(--gutter), 46rem);
+  margin-inline: auto;
+  padding-block: var(--s6) var(--s8);
+}
+
+.settings h1 {
+  font-size: clamp(2rem, 1.7rem + 1.4vw, 2.75rem);
+}
+
+.settings header p {
+  margin-top: var(--s3);
+  color: var(--ink-soft);
+}
+
+.note {
+  margin-top: var(--s4);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--round);
+  background: var(--dune);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.settings header .note {
+  color: var(--ink);
+}
+
+.settings header .is-problem {
+  background: var(--blush);
+  color: var(--red);
+}
+
+.settings section {
+  margin-top: var(--s7);
+}
+
+.settings h2 {
+  margin-bottom: var(--s4);
+  font-size: var(--title);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+/* Everything Lumin understood, to keep or to take out */
+.ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+
+.ticks label {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.ticks input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ticks span {
+  padding: 0.5625rem 0.875rem;
+  border-radius: 0.5rem;
+  background: var(--dune);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.ticks span::before {
+  content: "";
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.6875rem;
+  margin-right: 0.625rem;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.125rem) rotate(42deg);
+}
+
+.never .ticks span {
+  background: var(--blush);
+}
+
+.ticks input:not(:checked) + span {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.ticks input:not(:checked) + span::before {
+  visibility: hidden;
+}
+
+.ticks :hover + span {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.ticks :focus-visible + span {
+  outline: 3px solid var(--focus, var(--mist));
+  outline-offset: 2px;
+}
+
+.switch {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s4);
+  padding-block: var(--s3);
+  font-size: var(--body);
+  font-weight: 400;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.switch input {
+  appearance: none;
+  position: relative;
+  width: 3rem;
+  height: 1.75rem;
+  margin: 0;
+  border-radius: 1rem;
+  background: var(--edge);
+  cursor: pointer;
+}
+
+.switch input::before {
+  content: "";
+  position: absolute;
+  inset: 0.1875rem auto auto 0.1875rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 50%;
+  background: var(--light);
+  transition: transform 0.18s var(--ease);
+}
+
+.switch input:checked {
+  background: var(--mist);
+}
+
+.switch input:checked::before {
+  transform: translateX(1.25rem);
+}
+
+.switch strong {
+  font-weight: 600;
+}
+
+.save {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  margin-top: var(--s6);
+  padding-block: var(--s4);
+  background: linear-gradient(transparent, var(--light) 30%);
+}
+
+.save .button {
+  min-width: 10rem;
+}
+
+/* ── Pages to read ──────────────────────────────────────────────────────── */
+
+.text {
+  width: min(100% - 2 * var(--gutter), 42rem);
+  margin-inline: auto;
+  padding-block: var(--s6) var(--s8);
+}
+
+.text .lead {
+  margin-top: var(--s5);
+  font-size: var(--title);
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+}
+
+.text h2 {
+  margin-top: var(--s7);
+  font-size: var(--title);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.text p {
+  margin-top: var(--s4);
+}
+
+.text ul {
+  margin-top: var(--s4);
+  padding-left: 1.125rem;
+  list-style: disc;
+}
+
+.text li + li {
+  margin-top: var(--s2);
+}
+
+.text li::marker {
+  color: var(--edge);
+}
+
+.text strong {
+  font-weight: 600;
+}
+
+/* ── Smaller screens ────────────────────────────────────────────────────── */
+
+@media (max-width: 64rem) {
+  .arrives .inside,
+  .maker .inside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .says {
+    position: static;
+    max-width: 38rem;
+    padding-bottom: 0;
+  }
+
+  .issue {
+    justify-self: start;
+    height: 44rem;
+  }
+
+  .maker .inside > p {
+    grid-column: 1;
+  }
+
+  .preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sheet {
+    grid-area: auto;
+    max-width: none;
+    margin-top: var(--s6);
+  }
+}
+
+@media (max-width: 48rem) {
+  :root {
+    --hero: clamp(2.25rem, 12.6vw, 5rem);
+    --finale: clamp(2.25rem, 11.8vw, 3.75rem);
+    --s8: 4.5rem;
+    --s9: 6rem;
+  }
+
+  .menu {
+    height: 4rem;
+  }
+
+  /* This picture is upright, and the traveller stands in its middle. */
+  .hero {
+    --ground: 6rem;
+    --picture: 130vw;
+
+    padding-bottom: 12rem;
+  }
+
+  .sky {
+    padding-top: var(--s3);
+  }
+
+  .hero .scene img {
+    inset: auto auto calc(var(--ground) - 0.459 * var(--picture)) calc(50% - 0.497 * var(--picture));
+    aspect-ratio: 3 / 4;
+  }
+
+  .wish {
+    grid-template-columns: minmax(0, 1fr);
+    width: calc(100% + 2 * (var(--gutter) - var(--s3)));
+    margin-inline: calc(var(--s3) - var(--gutter));
+  }
+
+  .wish .never {
+    margin-top: var(--s2);
+  }
+
+  .wish .never::before {
+    inset: calc(-1 * var(--s1)) var(--s4) auto;
+    width: auto;
+    height: 1px;
+  }
+
+  .wish .go {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .wish .bot-check {
+    grid-column: 1;
+    width: 100%;
+  }
+
+  .options span {
+    padding-inline: 0.875rem;
+  }
+
+  .blocks .inside {
+    padding-top: 10rem;
+  }
+
+  .week {
+    --names-width: 0rem;
+  }
+
+  .row {
+    display: block;
+    padding-top: var(--s5);
+  }
+
+  .row p {
+    padding: 0;
+  }
+
+  .suns {
+    height: 4rem;
+  }
+
+  .sun {
+    font-size: 1.125rem;
+  }
+
+  .begin {
+    min-height: 0;
+    padding-bottom: 67vw;
+  }
+
+  .begin .scene img {
+    inset: auto 0 0;
+    height: auto;
+    aspect-ratio: 780 / 523;
+  }
+
+  .begin .scene::after {
+    inset: auto 0 0;
+    height: 67vw;
+  }
+
+  .morning {
+    height: 30rem;
+  }
+}
+
+@media (max-width: 26rem) {
+  .button {
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .wish {
+    background: var(--night);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

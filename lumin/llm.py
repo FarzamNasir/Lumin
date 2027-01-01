@@ -67,6 +67,7 @@ class LLM:
         max_calls: int,
         client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        max_wait: float = MAX_WAIT_SECONDS,
     ) -> None:
         self.calls_left = max_calls
         self.used: list[Tokens] = []
@@ -74,6 +75,7 @@ class LLM:
         self._client = client or httpx.Client(timeout=90)
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._sleep = sleep
+        self._max_wait = max_wait
         self._limits: _Limits | None = None
 
     def ask(
@@ -150,7 +152,7 @@ class LLM:
         raise LLMUnavailable("too many failed attempts")
 
     def _pause(self, seconds: float) -> None:
-        if seconds > MAX_WAIT_SECONDS:
+        if seconds > self._max_wait:
             raise LLMUnavailable(f"limit resets in {seconds:.0f}s")
         self._sleep(seconds)
 

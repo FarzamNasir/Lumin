@@ -250,6 +250,9 @@ class Preferences(Base):
     blocked_terms: Mapped[list[str]] = _empty_list()  # companies and keywords, matched exactly
     prefers_technical: Mapped[bool | None]  # empty means no preference
     big_news: Mapped[bool] = mapped_column(server_default=text("true"))
+    trends: Mapped[bool] = mapped_column(server_default=text("true"))
+    # Their words are newer than the settings above, because the AI couldn't read them at once.
+    needs_reading: Mapped[bool] = mapped_column(server_default=text("false"))
     updated_at: Mapped[datetime] = _updated_at()
 
 
@@ -356,6 +359,19 @@ class Usage(Base):
     requests: Mapped[int] = mapped_column(server_default=text("1"))
     input_tokens: Mapped[int] = mapped_column(server_default=text("0"))
     output_tokens: Mapped[int] = mapped_column(server_default=text("0"))
+    occurred_at: Mapped[datetime] = _created_at()
+
+
+class Attempt(Base):
+    """One use of something that is limited, such as asking for a confirmation email."""
+
+    __tablename__ = "attempts"
+    __table_args__ = (Index(None, "action", "who", "occurred_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    action: Mapped[str] = mapped_column(String(20))
+    # A scrambled internet or email address, which can't be turned back into the real one.
+    who: Mapped[str] = mapped_column(String(64))
     occurred_at: Mapped[datetime] = _created_at()
 
 

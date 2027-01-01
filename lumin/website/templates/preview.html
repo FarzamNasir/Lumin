@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts %}
+
+{% macro story(item, reason="") %}
+<li>
+  <h3>{% if item.url is web_link %}<a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.headline }}</a>{% else %}{{ item.headline }}{% endif %}</h3>
+  {% if item.summary and reason %}
+  <p>{{ item.summary }}</p>
+  {% endif %}
+  <p class="from">From {{ item.url|site_of }}.{% if reason %} {{ reason }}.{% endif %}</p>
+</li>
+{% endmacro %}
+
+{% block title %}Your preview, Lumin{% endblock %}
+
+{% block page %}
+<div class="morning">{{ parts.scene("day", "day-low", is_first=True) }}</div>
+{{ parts.menu() }}
+<main class="preview" id="content">
+  <header>
+    {% if not is_read %}
+    <h1>No preview right now</h1>
+    <p>Lumin has read a lot of descriptions today. Sign up anyway, and it reads yours before your first issue.</p>
+    {% else %}
+    {% if personal or big %}
+    <h1>This is what you'd get</h1>
+    <p>Chosen from {{ articles }} articles of the last three days.</p>
+    {% else %}
+    <h1>Nothing fits yet</h1>
+    <p>None of the {{ articles }} articles of the last three days match. Sign up, and Lumin writes to you as soon as some do.</p>
+    {% endif %}
+    <div class="understood">
+      <h2>You asked for</h2>
+      <ul{% if profile.asks_for|length > 6 %} class="is-long"{% endif %}>
+        {% for wish in profile.asks_for %}
+        <li>{{ wish }}</li>
+        {% else %}
+        <li>The biggest AI news</li>
+        {% endfor %}
+      </ul>
+      {% if profile.never %}
+      <h2>You'll never see</h2>
+      <ul class="is-never{% if profile.never|length > 12 %} is-long{% endif %}">
+        {% for name in profile.never %}
+        <li>{{ name }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if is_full %}
+      <p class="help">That's the most Lumin can follow at once. If something is missing, shorten your list.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+    <div class="actions">
+      <a class="button" href="#signup">Sign up</a>
+      <a href="#words">Change your words</a>
+    </div>
+  </header>
+
+  {% if personal %}
+  <section class="stories">
+    <h2>For you</h2>
+    <ul>
+      {% for item, reason in personal %}
+      {{ story(item, reason) }}
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% if big %}
+  <section class="stories is-short">
+    <h2>{{ "Also big in AI" if personal else "Big in AI" }}</h2>
+    <ul>
+      {% for item, reason in big %}
+      {{ story(item) }}
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <form class="sheet" id="signup" action="/signup" method="post" data-checked>
+    <h2>Get it at 8 am</h2>
+    {% if not has_room %}
+    <p class="note">Lumin is full right now, so you'd join the waiting list. Your first issue comes as soon as there's room.</p>
+    {% endif %}
+    <input type="hidden" name="reading" value="{{ reading }}">
+    <div class="field">
+      <label for="email">Your email address</label>
+      <input id="email" name="email" type="email" value="{{ form.email }}" maxlength="254" autocomplete="email" required {{ parts.checked_by("email", problems) }}{% if problems %} autofocus{% endif %}>
+      {{ parts.help("email", problems, "You'll get one email to confirm it.") }}
+    </div>
+    <div class="field">
+      <label for="name">Your first name, if you like</label>
+      <input id="name" name="name" value="{{ form.name }}" maxlength="80" autocomplete="given-name">
+    </div>
+    {{ parts.schedule(form, problems, zones, weekdays) }}
+    <button class="button" data-busy="Signing you up">Sign up</button>
+    <p class="help">Free, and one click to leave. <a href="/privacy">What Lumin stores</a></p>
+    {{ parts.bot_check(site_key) }}
+  </form>
+
+  <section class="words" id="words">
+    <h2>{{ "Not quite right?" if is_read else "Your words" }}</h2>
+    <div class="field">
+      <label for="wants">What do you want to read about?</label>
+      <textarea id="wants" name="wants" form="signup" rows="3" maxlength="{{ max_words }}">{{ form.wants }}</textarea>
+    </div>
+    <div class="ideas" role="group" aria-label="Topics to add" data-adds-to="wants" hidden>
+      {% for topic in topics %}
+      <button type="button">{{ topic }}</button>
+      {% endfor %}
+    </div>
+    <div class="field never">
+      <label for="avoids">Anything you never want to see?</label>
+      <textarea id="avoids" name="avoids" form="signup" rows="3" maxlength="{{ max_words }}">{{ form.avoids }}</textarea>
+    </div>
+    <button class="button is-quiet" form="signup" formaction="/preview" formnovalidate data-busy="Finding your stories">Show me again</button>
+  </section>
+</main>
+{{ parts.footer() }}
+{% endblock %}

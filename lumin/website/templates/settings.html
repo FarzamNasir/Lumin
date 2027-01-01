@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts %}
+
+{% macro ticks(names) %}
+<ul class="ticks">
+  {% for name in names %}
+  <li><label><input type="checkbox" name="kept" value="{{ name }}" checked><span>{{ name }}</span></label><input type="hidden" name="shown" value="{{ name }}"></li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro switch(name, is_on, title, text) %}
+<label class="switch">
+  <input type="checkbox" role="switch" name="{{ name }}" value="true"{% if is_on %} checked{% endif %}>
+  <span><strong>{{ title }}</strong> {{ text }}</span>
+</label>
+{% endmacro %}
+
+{% block title %}Your settings, Lumin{% endblock %}
+
+{% block page %}
+{{ parts.menu() }}
+<main class="settings" id="content">
+  <header>
+    <h1>Your settings</h1>
+    <p>{% if arrival %}Your next issue comes to {{ email }} on {{ arrival }}, {{ city }} time.{% else %}You're on the waiting list, because Lumin is full right now. Your first issue comes to {{ email }} as soon as there's room.{% endif %}</p>
+    {% if note %}
+    <p class="note" role="status">{{ note }}</p>
+    {% elif problems %}
+    <p class="note is-problem" role="alert">Nothing is saved yet. One answer below needs another look.</p>
+    {% elif not is_read %}
+    <p class="note">Lumin will read your words before your next issue.</p>
+    {% endif %}
+  </header>
+
+  <form action="/manage/{{ token }}" method="post">
+    <section>
+      <h2>What you want</h2>
+      <div class="field">
+        <label for="wants">In your own words</label>
+        <textarea id="wants" name="wants" rows="6" maxlength="{{ max_words }}">{{ form.wants }}</textarea>
+      </div>
+      {% if is_read and profile.asks_for %}
+      <div class="field">
+        <h3>Lumin looks for</h3>
+        {{ ticks(profile.asks_for) }}
+        <p class="help">{% if is_full %}That's the most Lumin can follow at once, so shorten your text if something is missing. {% endif %}Untick what it got wrong.</p>
+      </div>
+      {% elif is_read %}
+      <p class="help">You named nothing in particular, so you get the biggest news.</p>
+      {% endif %}
+    </section>
+
+    <section class="never">
+      <h2>What you never want</h2>
+      <div class="field">
+        <label for="avoids">In your own words</label>
+        <textarea id="avoids" name="avoids" rows="3" maxlength="{{ max_words }}">{{ form.avoids }}</textarea>
+      </div>
+      {% if is_read and profile.never %}
+      <div class="field">
+        <h3>Lumin blocks</h3>
+        {{ ticks(profile.never) }}
+        <p class="help">Untick what you do want to see.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <section>
+      <h2>What else may be in it</h2>
+      {{ switch("big_news", form.big_news, "Big news.", "Up to two short items that everyone in AI talks about, even if you didn't ask for them.") }}
+      {{ switch("trends", form.trends, "Trends.", "New subjects that keep coming up, if they fit what you want.") }}
+      <p class="help">Neither ever contains something you blocked.</p>
+    </section>
+
+    <section>
+      <h2>When it comes</h2>
+      {{ parts.schedule(form, problems, zones, weekdays) }}
+      <div class="field">
+        <label for="name">Your first name, if you like</label>
+        <input id="name" name="name" value="{{ form.name }}" maxlength="80" autocomplete="given-name">
+      </div>
+    </section>
+
+    <div class="save"><button class="button" data-busy="Saving">Save</button></div>
+  </form>
+
+  <section class="leave">
+    <h2>Leaving</h2>
+    <p><a href="/unsubscribe/{{ token }}">Unsubscribe</a> <a href="/manage/{{ token }}/delete">Delete my data</a></p>
+  </section>
+</main>
+{% endblock %}

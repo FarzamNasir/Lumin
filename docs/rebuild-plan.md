@@ -1,6 +1,6 @@
 # Lumin rebuild plan
 
-Status: approved 27 December 2026. **Steps 1 to 4 are built, and the first real issue arrived at exactly 8 am on 28 December.** Trends were added after step 4. Step 2 is finished once a week of real news has been checked. Step 5 is next.
+Status: approved 27 December 2026. **Steps 1 to 5 are built, and the first real issue arrived at exactly 8 am on 28 December.** Trends were added after step 4. Step 2 is finished once a week of real news has been checked, and step 5 once the website is online and someone new has used it without help. Step 6 is next.
 
 ## 1. What we are building
 
@@ -13,7 +13,7 @@ A free, ad-free AI news email. Each reader describes what they want and what the
 | Delivery time | 8 am in the reader's own time zone |
 | Frequency | Reader chooses daily, weekdays or weekly |
 | Big news | At most two short items per issue. Can be turned off. Never includes anything the reader blocked |
-| Trends | At most three subjects per daily issue and five per weekly one, only if they fit the reader. Never blocked ones, and never an email with trends alone |
+| Trends | At most three subjects per daily issue and five per weekly one, only if they fit the reader. Can be turned off. Never blocked ones, and never an email with trends alone |
 | Personal news | Must pass a minimum score. No padding on quiet days |
 | Business model | Non-commercial, no ads |
 | Budget | About $5–10 a month |
@@ -36,7 +36,8 @@ flowchart LR
     DB --> PICK
     CHECK -->|"send at exactly 8:00 local"| R["Resend"]
     WEB["Website on Vercel"] <--> DB
-    R -->|"bounces and complaints"| WEB
+    WEB -->|"confirmation emails"| R
+    R -->|"bounces and complaints"| DUE
 ```
 
 - **The newsroom does not know about readers.** It keeps one shared shelf of finished stories, so each article is summarized once however many people receive it.
@@ -112,7 +113,7 @@ Every issue covers the time **since that reader's last issue was prepared**, rat
 **What testing changed (step 2).**
 
 - **Grouping.** Asking the AI to group 191 headlines in one go missed Mistral 5 and Gemini Titanium, so a small similarity model finds likely matches first and the AI only confirms them. The AI also merged unrelated research papers, until it had to write down what happened in each article before comparing them. When unsure, it keeps stories apart, because a wrong merge hides a story.
-- **Facts.** A summary is thrown away if it contains a number or name that its source doesn't. This can't catch every mistake, but it catches invented figures, products and people.
+- **Facts.** A summary is thrown away if it contains a number or name that its source doesn't. This can't catch every mistake, but it catches invented figures, products and people. It compares whole words, so "intelligence" in a source doesn't excuse "Intel" in a summary, but other endings are fine. Two papers had no summary because it said "LLMs" and the source "LLM".
 - **Major stories.** An independent list had 19 major stories from 14 to 26 December. 17 were clearly present in Lumin's sources, one only as a video, and one was not found. This looked back at past pages, so the real test is the first week of live runs. It also showed that Anthropic publishes model launches outside its news section, which is now covered.
 - **Importance.** On 18 unseen headlines, 13 of the AI's scores were in the range set beforehand, and all six major ones were at the top. One AI opinion isn't precise, so coverage, source quality and votes also count.
 
@@ -165,9 +166,9 @@ A subject needs at least three posts from two communities, not counting the news
 2. Rank the remaining stories by match and importance, without AI calls.
 3. Make one AI call that compares the best 25 or so with their own description and drops weak matches.
 4. Add up to two big stories, unless they turned this off, and up to three trends that fit them.
-5. Give each story a one-line reason, and "more like this" and "less like this" links.
+5. Give each story a one-line reason. Links for "more like this" and "less like this" come in step 7.
 
-**Blocking.** Blocked companies, keywords and kinds of news are matched exactly, before the AI sees anything, so they are reliable. The check covers the headline, the summary, the companies, the outlet and the original titles, and it also finds plurals and different hyphens. Blocked topics and kinds of news depend on how the newsroom's AI tagged each story, and the reader's own words are checked once more in the AI call for their issue. That will be very good but not perfect. "Less like this" lets readers correct mistakes.
+**Blocking.** Blocked companies, keywords and kinds of news are matched exactly, before the AI sees anything, so they are reliable. The check covers the headline, the summary, the companies, the outlet and the original titles, and it also finds singulars, plurals and different hyphens. Blocked topics and kinds of news depend on how the newsroom's AI tagged each story, and the reader's own words are checked once more in the AI call for their issue. That will be very good but not perfect. "Less like this" lets readers correct mistakes.
 
 **What building it changed (step 3).**
 
@@ -179,7 +180,33 @@ A subject needs at least three posts from two communities, not counting the news
 - **The day's top five stories are always rated**, because the free ranking alone had dropped one of them for a reader who asked for major news.
 - **The outlet is not the subject.** The AI often listed the publisher as the company a story was about. Anyone following Hugging Face would have received every paper listed there, and anyone blocking it would have missed them all. Two summaries also credited Hugging Face with other people's papers. The AI is now told who announced a story and who only published it, and a summary that credits an outlet its text doesn't mention is thrown away.
 
-## 6. Database
+## 6. The website
+
+### The way in
+
+1. **Describe.** On the start page, someone writes what they want to read about and what they never want to see. No account, and no email address yet.
+2. **Check.** Lumin shows what it understood, with recent stories that fit. If something is wrong, they change their words and look again.
+3. **Sign up** with an email address, a time zone and a schedule.
+4. **Confirm** with the button in the email. The first issue arrives the next morning at 8.
+
+There are no passwords. Every issue ends with a secret link to the reader's settings. There they can change their words and schedule, remove single things that Lumin understood, turn off big news and trends, or delete all their data. A second link unsubscribes them.
+
+**What building it changed (step 5).**
+
+- **Reading someone's words and finding stories for them are two AI calls.** When one call did both, words from that day's headlines slipped into the settings.
+- **Nothing that someone avoids may get lost.** The AI's answers vary. For "Elon Musk's companies, funding rounds" it sometimes forgot xAI, and sometimes the funding rounds. Now it goes through these things one by one, code finds the names that Lumin knows, and what the AI can't place is blocked in the reader's own words. Searching for "lawsuits" also has to find "lawsuit", which it had missed in all three stories about one.
+- **Nothing else may get lost either.** The AI couldn't tell a whole from a part: avoiding "Tesla stock" hid all of Tesla, and avoiding "benchmarks" hid all research. Code decides that now. Only a name on its own blocks a company, and only words such as "tutorials" or "opinions" block a kind of news. To a company that Lumin knows, the AI can only add names that can't be ordinary words: for Amazon it suggested "Prime", which would have hidden every prime minister.
+- **A topic isn't proof.** Half of the stories with the topic "open models" weren't about one, so "New open models" on the start page brought wrong matches. The newsroom now gives this topic only if the text says that a model is open, and a story has to meet every part of a wish.
+- **The website doesn't use the similarity model.** Loading it would make visitors wait. Shared words and topics found 13 of its 14 best stories, and the AI chooses from those.
+- **People can sign up while the AI is busy.** The delivery job then reads their words before their first issue.
+- **Nothing is stored before someone signs up.** What Lumin understood travels with the page instead, signed, so that nobody can change it.
+- **The website's answer is the same for every email address,** so it never tells anyone who reads Lumin. Only the owner of the address finds out, by email. That email leaves out the name from the form, because strangers could use it to send their own messages.
+- **Public pages are kept for a few hours.** Neon's free database sleeps when nobody needs it, and its hours are limited. This way, visitors and search engines don't wake it up each time.
+- **There is a waiting list.** It starts at about 20 issues a day, because the free AI plan can choose the stories for about that many. People on it start by themselves, in order, as soon as there is room.
+- **Changes to the tables are applied as soon as they are merged.** The website goes live minutes after a merge, so it can't wait for the next job.
+- **The address without `www` has to be the main one.** The unsubscribe button in mail apps doesn't follow redirects.
+
+## 7. Database
 
 | Table | Holds |
 |---|---|
@@ -187,16 +214,17 @@ A subject needs at least three posts from two communities, not counting the news
 | `articles` | Raw items: link, title, text, first seen, linked story |
 | `stories` | One row per event: headline, summary, tags, importance, similarity data |
 | `subscribers` | Email, name, status, time zone, **frequency, weekly day, next_send_at, covered_until**, secure tokens |
-| `preferences` | Description, topics, news types, companies, blocked items, reading level, big-news switch |
+| `preferences` | Description, what Lumin understood from it, blocked items, reading level, switches for big news and trends |
 | `issues` | One row per reader per slot: status, Resend ID, delivery time |
 | `issue_stories` | Which stories and trends were in which issue. Prevents repeats |
 | `feedback` | More/less like this |
 | `usage_log` | Emails and AI calls used, for staying inside limits |
+| `attempts` | How often each visitor used a form, by scrambled address. Deleted after two days |
 | `job_runs` | What each job did, and errors |
 
 Article text is deleted after 30 days to stay within Neon's 1 GB. Summaries are kept.
 
-## 7. Limits and cost
+## 8. Limits and cost
 
 ### Email
 
@@ -207,26 +235,30 @@ Resend's free plan allows **100 emails a day and 3,000 a month**. Mixed frequenc
 | Everyone daily | 90 | about 2,740 | 90 |
 | 40 daily, 50 weekdays, 50 weekly (Sunday) | 90 | about 2,520 | **140** |
 
-Sunday is the default weekly day because weekday readers get nothing then. When the plan is nearly full, new signups join a waitlist instead of silently failing.
+Sunday is the default weekly day because weekday readers get nothing then. When the plan is nearly full, new readers join a waiting list instead of silently failing.
 
 ### AI
 
-One AI call per issue plus the shared newsroom work, which stops at 55 calls or 130,000 tokens a day so that issues always have some left. Looking for trends is part of that and takes an estimated 40,000 to 55,000 tokens a day, about half of it for checking every claim. The first real issue used about 3,700 tokens, so the free Groq tier should cover roughly **20 issues a day**. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
+One AI call per issue plus the shared newsroom work, which stops at 55 calls or 130,000 tokens a day so that issues always have some left. Looking for trends is part of that and takes an estimated 40,000 to 55,000 tokens a day, about half of it for checking every claim. The first real issue used about 3,700 tokens, so the free Groq tier should cover roughly **20 issues a day**. That is where the waiting list starts. The 140-person example averages about 84 a day, which I estimate at $3–6 a month. Current prices need confirming, because reports conflict. If the AI limit is reached, Lumin uses its own ranking with a stricter minimum score.
+
+The website may use 25 calls and 45,000 tokens a day, enough for about 12 previews, and only while enough is left for the issues ahead. After that, only people who choose from the suggestions see one, because that needs no AI. Everyone can still sign up.
 
 ### Total
 
 About **$1 a month** (the domain) at launch, and roughly **$4–7 a month** at around 140 readers.
 
-## 8. Privacy and security
+## 9. Privacy and security
 
 - **The GitHub repository is public, and so are its job logs.** The current code writes names and emails to its logs. The new code logs only internal IDs, and keys are kept in GitHub's encrypted secrets. Database error messages can repeat an email address, so jobs log only the name of the rule that failed.
 - User text is escaped everywhere it appears.
-- Signup has rate limits and a Cloudflare bot check. Confirmation links expire after 48 hours.
+- Signup has a Cloudflare bot check, and limits for each internet address and email address. For these limits, both are stored only in scrambled form, for two days.
+- Confirmation links expire after 48 hours. Signups that nobody confirms are deleted after a week.
 - Previews have a daily cap, so nobody can use up the AI allowance that issues need.
-- Unsubscribing takes one click. Bounces and complaints stop future emails automatically.
-- Feedback and confirmation links need a button press, because email scanners open links on their own.
+- Unsubscribing takes one click, and readers can delete everything about them. Bounces and complaints stop future emails automatically.
+- Links in emails change nothing until a button is pressed, because email scanners open links on their own.
+- The website has no ads, no tracking and no cookies of its own. A reader's settings page is never cached, never listed by search engines, and never tells other sites its address, because that address works like a key.
 
-## 9. Build steps
+## 10. Build steps
 
 Each step ends with something you can check.
 
@@ -238,20 +270,21 @@ Each step ends with something you can check.
 | **4. Delivery** | Hourly job, issue building, exact-time sending, retries, cancelling, updated email design | You receive correct daily, weekday and weekly test issues, and running a job twice sends nothing extra |
 | **5. Website** | Signup with preview, frequency and time-zone choice, preferences page, security | A new person can sign up, confirm, change frequency and unsubscribe without help |
 | **6. Launch** | Go live on luminnews.dev, failure alerts, trial with friends | Seven days without a missed or duplicate issue |
-| **7. Polish** | Landing page design, speed, archive page, reading feedback | You are happy to share it publicly |
+| **7. Polish** | "More like this" and "less like this" links, archive page, emails in the website's look | You are happy to share it publicly |
 
 ### Kept and removed
 
-- **Kept in `legacy/` until reused:** the confirmation email, the confirm and manage flow, and the site's look.
+- **Rebuilt in step 5:** the confirmation email, the confirm and manage flow, and the pages. The design came forward from step 7, because the start page is where people decide.
 - **Removed:** Gmail sending, the Render files, the hard-coded personal profile, the `--reset` command that wipes the database, and the single all-in-one script.
 
-## 10. Still to confirm
+The old code is in git history.
+
+## 11. Still to confirm
 
 - Groq's current price, on the account's billing page.
-- A switch to turn trends off, like the one for big news. It belongs on the preferences page in step 5.
 - GitHub switches off scheduled jobs in public repositories after 60 days without activity. The timer switches them back on each time. Its GitHub token expires, though, so step 6 adds an alert that doesn't depend on either.
 
-## 11. Easy to change
+## 12. Easy to change
 
 These are my suggested defaults:
 
@@ -259,3 +292,4 @@ These are my suggested defaults:
 2. Story limits: **6** daily, **8** on Monday for weekday readers, **10** weekly.
 3. On a day with nothing good enough, **no email** is sent.
 4. Every new reader gets their **first issue the next morning**.
+5. New readers join the waiting list once a day has **20** issues. With Groq's paid plan, this can go up to 90, where Resend's free plan ends.

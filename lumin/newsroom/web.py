@@ -58,11 +58,6 @@ def clean_url(url: str) -> str:
     )
 
 
-def is_web_link(url: str) -> bool:
-    parts = urlsplit(url)
-    return parts.scheme in ("http", "https") and bool(parts.netloc)
-
-
 def html_to_text(fragment: str) -> str:
     """Plain text from a piece of HTML, such as a feed description."""
     if not fragment.strip():

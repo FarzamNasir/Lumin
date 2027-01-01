@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block page %}
+<div class="message is-{{ time }}">
+  {{ parts.scene(time, time ~ "-tall", is_first=True) }}
+  {{ parts.menu() }}
+  <main id="content">
+    <h1>{{ title }}</h1>
+    {% for line in text %}
+    <p>{{ line }}</p>
+    {% endfor %}
+    {% if button or link %}
+    <div class="actions">
+      {% if button %}
+      <form action="{{ button[0] }}" method="post"><button class="button">{{ button[1] }}</button></form>
+      {% endif %}
+      {% if link %}
+      <a href="{{ link[0] }}">{{ link[1] }}</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </main>
+</div>
+{% endblock %}

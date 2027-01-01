@@ -1,6 +1,7 @@
 """Checks that readers get what they asked for, and never what they blocked."""
 
 import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -10,12 +11,14 @@ from lumin.db.models import Article, Preferences, Section, Source, SourceKind, S
 from lumin.llm import LLMUnavailable, UnusableAnswer
 from lumin.matching import picker
 from lumin.matching.__main__ import preview
-from lumin.matching.blocking import is_blocked, mentions
-from lumin.matching.names import with_related
+from lumin.matching.blocking import is_blocked
+from lumin.matching.names import mentions, named_in, with_related, without_repeats
 from lumin.matching.picker import SEARCH_PREFIX, Period, pick, rank, shortlist
 from lumin.matching.profile import Profile, describe, understand
 from lumin.matching.shelf import Candidate, already_sent, load_candidates, load_trends
+from lumin.readers import save_profile
 from lumin.topics import TOPICS, TREND, listed
+from tests.conftest import avoid
 from tests.test_database import SLOT, add_issue, add_subscriber, send
 
 NOW = datetime(2027, 1, 8, 3, tzinfo=UTC)
@@ -107,9 +110,7 @@ class Reading:
             "topics": [],
             "companies": [],
             "news_types": [],
-            "blocked_topics": [],
-            "blocked_news_types": [],
-            "blocked_terms": [],
+            "avoided": [],
             "technical": "unspecified",
         } | answer
         self.calls = 0
@@ -125,7 +126,7 @@ def test_a_description_becomes_settings():
         interests=["robot  hands", "Robot hands"],
         topics=["robotics", "cooking"],
         news_types=["launch", "gossip"],
-        blocked_terms=["Tesla", "Optimus"],
+        avoided=[avoid("Tesla", "Tesla", "Optimus")],
         technical="No",
     )
     profile = understand(" robot hands ", "Tesla", llm)
@@ -141,10 +142,28 @@ def test_a_description_becomes_settings():
 
 def test_an_empty_description_needs_no_ai():
     llm = Reading()
-    profile = understand("  ", "", llm, big_news=False)
+    assert understand("  ", "\r\n", llm) == Profile()
     assert llm.calls == 0
-    assert profile.is_open
-    assert profile.big_news is False
+
+
+def test_long_descriptions_fit_the_database():
+    """Browsers send two characters for every new line."""
+    profile = understand("a\r\n" * 700, "b" * 1200, Reading())
+    assert len(profile.wants) == len(profile.avoids) == 1000
+    assert "\r" not in profile.wants
+
+
+def test_a_description_that_the_ai_cannot_handle_is_taken_as_it_is():
+    """It isn't tried again, because that would use up the AI for everyone else."""
+    profile = understand(
+        "robot hands, new chips\n", "Elon Musk, tutorials;\nhorse races", Broken(UnusableAnswer())
+    )
+    assert profile.wishes == profile.interests == ("robot hands", "new chips")
+    assert profile.blocked_news_types == ("how-to",)
+    assert profile.blocked_terms[:3] == ("Elon Musk", "Musk", "xAI")
+    assert profile.blocked_terms[-1] == "horse races"
+    with pytest.raises(LLMUnavailable):
+        understand("robots", "", Broken(LLMUnavailable()))
 
 
 def test_blocked_beats_wanted():
@@ -152,33 +171,174 @@ def test_blocked_beats_wanted():
         topics=["policy", "chips"],
         companies=["Meta", "Nvidia"],
         news_types=["launch", "research"],
-        blocked_topics=["policy"],
-        blocked_news_types=["launch", "gossip"],
-        blocked_terms=["meta"],
+        avoided=[avoid("policy"), avoid("launches"), avoid("meta", "meta")],
     )
-    profile = understand("policy, chips, Meta, Nvidia", "policy and Meta", llm)
+    profile = understand("policy, chips, Meta, Nvidia", "policy, launches and meta", llm)
     assert profile.topics == ("chips",)
     assert profile.companies == ("Nvidia",)
     assert profile.news_types == ("research",)
-    assert profile.blocked_news_types == ("launch",)
+    assert profile.blocked_topics == ("policy",)
+    assert profile.blocked_news_types == ("launch", "policy")  # "policy" is both
 
 
 def test_nothing_is_blocked_unless_the_reader_avoids_something():
-    llm = Reading(blocked_topics=["policy"], blocked_news_types=["launch"], blocked_terms=["Meta"])
+    llm = Reading(avoided=[avoid("policy"), avoid("Meta", "Meta")])
     profile = understand("chips", "", llm)
     assert profile.blocked_topics == profile.blocked_news_types == profile.blocked_terms == ()
 
 
-def test_a_general_word_cannot_block_everything():
-    profile = understand("", "AI hype", Reading(blocked_terms=["AI", "news", "AI hype"]))
-    assert profile.blocked_terms == ("AI hype",)
+def blocked_words(avoids, *avoided):
+    return understand("", avoids, Reading(avoided=avoided)).blocked_terms
 
 
-def test_blocking_a_name_blocks_what_belongs_to_it():
-    """A real mistake: blocking Elon Musk's companies left out Grok."""
-    terms = understand("", "Elon Musk", Reading(blocked_terms=["Elon Musk"])).blocked_terms
-    assert {"Musk", "xAI", "Grok", "Tesla", "Optimus", "SpaceX"} < set(terms)
+@pytest.mark.parametrize("avoids", ["AI", "news", "nothing", "None", "n/a", "-"])
+def test_a_general_word_cannot_block_everything(avoids):
+    assert blocked_words(avoids, avoid(avoids, avoids)) == ()
+
+
+def test_the_ai_may_give_the_meaning_instead_of_the_short_name():
+    llm = Reading(topics=["Robotics", "robotics", "gossip"])
+    assert understand("robots", "", llm).topics == ("robotics",)
+
+
+@pytest.mark.parametrize(
+    ("thing", "topics", "news_types"),
+    [
+        ("tutorials", (), ("how-to",)),
+        ("Opinion pieces", (), ("analysis",)),
+        ("Courses and classes", (), ("course",)),
+        ("anything about robots", ("robotics",), ()),
+        ("business news", ("business",), ("business",)),
+        ("AI research papers", ("research",), ("research",)),
+        ("new laws", ("policy",), ("policy",)),
+    ],
+)
+def test_whole_topics_and_kinds_of_news_can_be_blocked(thing, topics, news_types):
+    profile = understand("", thing, Reading(avoided=[avoid(thing)]))
+    assert (profile.blocked_topics, profile.blocked_news_types) == (topics, news_types)
+    assert profile.blocked_terms == ()
+
+
+@pytest.mark.parametrize(
+    "thing", ["stock prices", "funding", "benchmarks", "job losses", "robot dogs", "privacy"]
+)
+def test_avoiding_a_part_does_not_hide_the_whole_topic(thing):
+    """A real mistake: avoiding stock prices hid all news about business."""
+    profile = understand("", thing, Reading(avoided=[avoid(thing)]))
+    assert profile.blocked_topics == profile.blocked_news_types == ()
+    assert profile.blocked_terms == (thing,)
+
+
+def test_a_topic_is_blocked_even_if_the_ai_takes_its_name_apart():
+    parts = [avoid("Chips"), avoid("data centers")]
+    profile = understand("", "Chips and data centers\nGoogle", Reading(avoided=parts))
+    assert profile.blocked_topics == ("chips",)
+
+
+@pytest.mark.parametrize(
+    "avoided",
+    [
+        [avoid("Elon Musk's companies", "Tesla", "SpaceX")],
+        [avoid("Elon Musk's companies", "billionaire")],
+        [avoid("Elon Musk's companies")],
+        [avoid("companies of a billionaire")],
+        [],
+    ],
+)
+def test_a_name_that_the_reader_wrote_is_blocked_whatever_the_ai_says(avoided):
+    """A real mistake: the AI sometimes left out xAI and Grok, and sometimes even Musk."""
+    words = blocked_words("Elon Musk's companies", *avoided)
+    assert words[:4] == ("Elon Musk", "Musk", "xAI", "Grok")
+    assert {"Tesla", "Optimus", "SpaceX", "Neuralink"} < set(words)
+
+
+def test_the_ai_can_only_add_names_that_lumin_does_not_know():
+    """A real mistake: for "Meta", the AI also gave Google's products."""
+    words = blocked_words("Meta", avoid("Meta", "Meta AI", "Gemini", "Google Waymo", "Scale AI"))
+    assert words == ("Meta", "Llama", "Muse", "Facebook", "Instagram", "WhatsApp", "Scale AI")
+
+
+@pytest.mark.parametrize(
+    ("company", "given", "other_news"),
+    [
+        ("Elon Musk's companies", "Boring", "AI takes over the boring part of coding"),
+        ("Amazon", "Prime", "The prime minister plans a law for AI"),
+        ("Microsoft", "Teams", "Small teams build big models"),
+        ("Meta", "FAIR", "A judge calls training on books fair use"),
+        ("Google", "AI Products", "Ten AI products for the kitchen"),
+        ("Tesla", "electric cars", "AI finds free chargers for electric cars"),
+    ],
+)
+def test_the_ai_cannot_add_ordinary_words_as_names(company, given, other_news):
+    """A real mistake: for Amazon, it gave "Prime"."""
+    words = blocked_words(company, avoid(company, given, "The Boring Company", "iPhone"))
+    assert not mentions(other_news, words)
+    assert words[-2:] == ("The Boring Company", "iPhone")
+
+
+@pytest.mark.parametrize(
+    ("thing", "given", "blocked"),
+    [
+        ("ChatGPT tips", ["ChatGPT tips", "ChatGPT tricks"], ("ChatGPT tips", "ChatGPT tricks")),
+        ("OpenAI drama", ["OpenAI", "OpenAI drama"], ("OpenAI drama",)),
+        ("Tesla stock", ["Tesla", "stock price"], ("Tesla stock",)),
+        ("Apple's rumors", ["Apple", "rumors"], ("Apple's rumors",)),
+        ("Claude Code", [], ("Claude Code",)),
+        ("Microsoft Copilot", ["Microsoft", "Copilot"], ("Copilot",)),
+        ("GitHub Copilot", ["GitHub"], ("Copilot",)),
+    ],
+)
+def test_avoiding_a_part_of_a_company_does_not_block_all_of_it(thing, given, blocked):
+    """A real mistake: the AI gave "Tesla" for "Tesla stock"."""
+    assert blocked_words(thing, avoid(thing, *given)) == blocked
+
+
+@pytest.mark.parametrize("thing", ["apple", "Apple's products", "any AI news about Apple, please"])
+def test_all_of_a_company_is_blocked(thing):
+    assert blocked_words(thing, avoid(thing, "Apple", "iPhone")) == ("Apple", "Siri", "iPhone")
+
+
+def test_a_whole_topic_needs_no_words():
+    """A real mistake: avoiding courses also blocked "classes", and so everything world-class."""
+    assert blocked_words("courses", avoid("courses", "courses", "classes")) == ()
+
+
+def test_what_the_ai_cannot_place_is_blocked_in_the_readers_words():
+    """A real mistake: "funding rounds" wasn't blocked, and wasn't in the list to check either."""
+    words = blocked_words(
+        "funding rounds, AI hype", avoid("funding  rounds"), avoid("AI hype", "AI", "news")
+    )
+    assert words == ("funding rounds", "AI hype")
+
+
+# ── Names that belong together ──────────────────────────────────────────────
+
+
+def test_known_names_get_their_usual_spelling():
+    assert with_related(["XAI"]) == ["xAI", "Grok"]
+    assert with_related(["Sidekick", "chatgpt"]) == ["Sidekick", "ChatGPT"]
+
+
+def test_a_name_comes_with_what_belongs_to_it():
     assert with_related(["Robots", "xAI", "Grok"]) == ["Robots", "xAI", "Grok"]
+    assert with_related(["Tesla", "Siri"]) == ["Tesla", "Optimus", "Autopilot", "Siri"]
+    claude = ["Claude", "Opus", "Sonnet", "Haiku", "Fable"]
+    assert with_related(["anthropic"]) == ["Anthropic", *claude]
+    assert set(with_related(["Musk"])) == set(with_related(["Elon Musk"]))
+    assert "Grok" in with_related(["Musk"])
+
+
+def test_known_names_are_found_in_any_text():
+    assert named_in("no openai, please, or zuckerberg's companies") == ["OpenAI", "Zuckerberg"]
+    assert named_in("google gemini and tesla, autopilot") == ["Gemini", "Tesla", "Autopilot"]
+    assert named_in("metadata and pineapples") == []
+
+
+def test_words_that_another_one_finds_are_left_out():
+    words = ["funding round", "funding", "Funding rounds", "deep fake", "deep-fake", "valuation"]
+    assert without_repeats(words) == ["funding", "deep fake", "valuation"]
+    names = ["Elon Musk", "Musk", "Tesla", "Tesla stock"]
+    assert without_repeats(names) == ["Elon Musk", "Musk", "Tesla"]
 
 
 def test_settings_survive_being_saved(session):
@@ -189,15 +349,12 @@ def test_settings_survive_being_saved(session):
         topics=["robotics"],
         companies=["Nvidia"],
         news_types=["launch"],
-        blocked_topics=["policy"],
-        blocked_news_types=["analysis"],
-        blocked_terms=["Tesla"],
+        avoided=[avoid("Tesla", "Tesla"), avoid("regulation"), avoid("opinions")],
         technical="yes",
     )
-    profile = understand("robots", "Tesla, policy", llm, big_news=False)
-    fields = vars(profile) | {k: list(v) for k, v in vars(profile).items() if type(v) is tuple}
-    session.add(Preferences(subscriber_id=subscriber.id, **fields))
-    session.flush()
+    read = understand("robots", "Tesla, regulation, opinions", llm)
+    profile = replace(read, big_news=False, trends=False)
+    save_profile(session, subscriber, profile)
     session.expire_all()
     assert Profile.from_preferences(session.get(Preferences, subscriber.id)) == profile
 
@@ -209,11 +366,14 @@ def test_the_reader_is_told_what_was_understood():
         blocked_news_types=("launch",),
         blocked_terms=("Tesla",),
         big_news=False,
+        trends=False,
     )
     text = "\n".join(describe(profile))
     assert "You want: robot hands, Chips and data centers." in text
     assert "You'll never see: New products and models, Tesla." in text
     assert "Big news outside your interests: off." in text
+    assert "Trending in AI: off." in text
+    assert "Trending in AI: only what fits you." in describe(Profile())
 
 
 # ── Blocking ────────────────────────────────────────────────────────────────
@@ -228,10 +388,19 @@ def test_the_reader_is_told_what_was_understood():
         ("New deep-fake rules", "deep fake"),
         ("New deepfakes appear", "deep fake"),
         ("New deep fake rules", "deep-fake"),
+        ("DALL·E draws a cat", "DALL-E"),
         ("Robots learn to walk", "robot"),
         ("(Meta) hires", "Meta"),
         ("A C++ helper", "C++"),
         ("x.AI raises money", "x.ai"),
+        ("A lawsuit against a lab", "lawsuits"),
+        ("A new funding round", "funding rounds"),
+        ("A data breach", "data breaches"),
+        ("Cryptocurrencies fall", "cryptocurrency"),
+        ("A celebrity speaks", "celebrities"),
+        ("One movie, made by AI", "movies"),
+        ("An LLM writes", "LLMs"),
+        ("Businesses use it", "business"),
     ],
 )
 def test_blocked_words_are_found(text, term):
@@ -247,6 +416,8 @@ def test_blocked_words_are_found(text, term):
         ("Nothing here", "Tesla"),
         ("xzAI raises money", "x.ai"),
         ("Anything", "--"),
+        ("A larger context window", "Windows"),
+        ("A robot arm", "arms"),
     ],
 )
 def test_other_words_are_left_alone(text, term):
@@ -600,6 +771,13 @@ def test_the_best_fitting_trends_are_chosen_up_to_a_limit():
     assert "T10" not in headlines(picks)
     assert "10 | TRENDING" not in llm.requests[0]
     assert "2 | TRENDING | " in llm.requests[0]
+
+
+def test_trends_can_be_turned_off():
+    reader = replace(CURIOUS, trends=False)
+    for llm in (Rater(), None):
+        picks = pick([story(1, importance=80)], reader, DAILY, llm, [trend(2), trend(3)])
+        assert Section.TRENDING not in {item.section for item in picks}
 
 
 def test_trends_alone_never_make_an_issue():

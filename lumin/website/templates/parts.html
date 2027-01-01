@@ -1,0 +1,95 @@
+{# Pieces that several pages share. #}
+
+{# The same landscape at three times of the morning: "dawn", "glow" and "day". Phones get a
+   part of it that suits them. #}
+{% set widths = {
+  "dawn-wide": [1280, 1920, 2752], "dawn-tall": [720, 1152], "glow-wide": [1280, 1651],
+  "day-wide": [1280, 1920, 2752], "day-tall": [720, 1152], "day-low": [780, 1200],
+} %}
+
+{% macro sizes(name) %}
+{% for width in widths[name] %}{{ static("pictures/%s-%s.avif"|format(name, width)) }} {{ width }}w{{ ", " if not loop.last }}{% endfor %}
+{% endmacro %}
+
+{% macro scene(time, on_phones="", is_first=False, width="100vw") %}
+<picture class="scene">
+  {% if on_phones %}
+  <source media="(max-width: 48rem)" type="image/avif" sizes="{{ width }}" srcset="{{ sizes(on_phones) }}">
+  <source media="(max-width: 48rem)" srcset="{{ static("pictures/%s-%s.jpg"|format(on_phones, widths[on_phones][0])) }}">
+  {% endif %}
+  <source type="image/avif" sizes="{{ width }}" srcset="{{ sizes(time ~ "-wide") }}">
+  {% if time == "glow" %}
+  <img src="{{ static("pictures/glow-wide-1280.jpg") }}" width="1280" height="640" alt="" loading="lazy">
+  {% else %}
+  <img src="{{ static("pictures/%s-wide-1920.jpg"|format(time)) }}" width="1920" height="1072" alt="" {% if is_first %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
+  {% endif %}
+</picture>
+{% endmacro %}
+
+{% macro menu(here="") %}
+<nav class="menu" aria-label="Main">
+  <a class="name" href="/"{% if here == "home" %} aria-current="page"{% endif %}>Lumin</a>
+  <a href="/about"{% if here == "about" %} aria-current="page"{% endif %}>About</a>
+</nav>
+{% endmacro %}
+
+{% macro footer() %}
+<footer class="footer">
+  <div class="inside">
+    <p>Built with <span role="img" aria-label="love">♥</span> by Farzam</p>
+    <nav aria-label="Footer">
+      <a href="/about">About</a>
+      <a href="/privacy">Privacy</a>
+      <a href="https://github.com/FarzamNasir/Lumin">Source code</a>
+    </nav>
+  </div>
+</footer>
+{% endmacro %}
+
+{# The line under a field. It holds the hint, or what is wrong. #}
+{% macro help(field, problems, hint="") %}
+<p class="help{% if problems[field] %} is-problem{% endif %}" id="{{ field }}-help">{{ problems[field] or hint }}</p>
+{% endmacro %}
+
+{% macro checked_by(field, problems) %}
+aria-describedby="{{ field }}-help"{% if problems[field] %} aria-invalid="true"{% endif %}
+{% endmacro %}
+
+{% macro schedule(form, problems, zones, weekdays) %}
+<fieldset class="field options" {{ checked_by("frequency", problems) }}>
+  <legend>How often?</legend>
+  {% for value, label in [("daily", "Every day"), ("weekdays", "Weekdays"), ("weekly", "Weekly")] %}
+  <label><input type="radio" name="frequency" value="{{ value }}"{% if form.frequency == value %} checked{% endif %}><span>{{ label }}</span></label>
+  {% endfor %}
+  {{ help("frequency", problems) }}
+</fieldset>
+<div class="field on-weekly">
+  <label for="weekly_day">On which day?</label>
+  <select id="weekly_day" name="weekly_day">
+    {% for day in weekdays %}
+    <option value="{{ loop.index0 }}"{% if form.weekly_day == loop.index0|string %} selected{% endif %}>{{ day }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div class="field">
+  <label for="timezone">8 am in which time zone?</label>
+  <select id="timezone" name="timezone" required {{ checked_by("timezone", problems) }}>
+    <option value="">Choose the nearest city</option>
+    {% for region, cities in zones %}
+    <optgroup label="{{ region }}">
+      {% for zone, label in cities %}
+      <option value="{{ zone.name }}"{% if zone.old_names %} data-old="{{ zone.old_names|join(' ') }}"{% endif %}{% if zone.name == form.timezone %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endfor %}
+  </select>
+  {{ help("timezone", problems) }}
+</div>
+{% endmacro %}
+
+{# Cloudflare puts its check in here, and shows it only if it isn't sure. #}
+{% macro bot_check(site_key) %}
+<div class="bot-check" data-site-key="{{ site_key }}"></div>
+<p class="help is-problem" role="alert" data-bot-problem hidden>The bot check couldn't load. Allow challenges.cloudflare.com in your browser, then reload this page.</p>
+<noscript><p class="help is-problem">Please turn on JavaScript. A small check keeps programs from signing people up, and it needs that.</p></noscript>
+{% endmacro %}

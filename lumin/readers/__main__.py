@@ -1,4 +1,4 @@
-"""Manage readers from your own computer, until the website can do it:
+"""Manage readers from your own computer:
 
 python -m lumin.readers add you@example.com --name You --timezone Asia/Karachi \\
     --frequency weekdays --wants "new models and AI research" --avoid "crypto"
@@ -13,6 +13,7 @@ Never use this in a GitHub job. It prints personal details, and those logs are p
 import argparse
 import logging
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -25,7 +26,7 @@ from lumin.db.session import new_session
 from lumin.db.usage import record_usage
 from lumin.llm import LLM
 from lumin.logs import safe_error, setup_logging
-from lumin.matching.profile import describe, understand
+from lumin.matching.profile import Profile, describe, understand
 from lumin.readers import add_reader, change_schedule, profile_of, save_profile, schedule_of, stop
 from lumin.schedule import Frequency, Schedule, is_valid_timezone
 
@@ -76,6 +77,7 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument("--wants")
             command.add_argument("--avoid")
             command.add_argument("--big-news", choices=["on", "off"])
+            command.add_argument("--trends", choices=["on", "off"])
         if name == "add":
             command.add_argument("--name", default="")
     return parser
@@ -86,7 +88,7 @@ def _add(session: Session, options: argparse.Namespace, now: datetime) -> list[s
     if session.scalar(select(Subscriber.id).where(Subscriber.email == email)):
         raise NotPossible("This reader already exists. Use `change` instead.")
     schedule = _schedule(options, Schedule(Frequency.DAILY, "UTC"))
-    profile = _understand(session, options, options.wants or "", options.avoid or "", True)
+    profile = _profile(session, options, Profile())
     reader = add_reader(session, email, options.name, schedule, profile, now)
     return [*describe(profile), "", _line(reader)]
 
@@ -94,11 +96,9 @@ def _add(session: Session, options: argparse.Namespace, now: datetime) -> list[s
 def _change(session: Session, options: argparse.Namespace, now: datetime) -> list[str]:
     reader = _find(session, options.email)
     lines = []
-    if options.wants is not None or options.avoid is not None or options.big_news:
-        old = profile_of(session, reader)
-        wants = old.wants if options.wants is None else options.wants
-        avoids = old.avoids if options.avoid is None else options.avoid
-        profile = _understand(session, options, wants, avoids, old.big_news)
+    old = profile_of(session, reader)
+    profile = _profile(session, options, old)
+    if profile != old:
         save_profile(session, reader, profile)
         lines = [*describe(profile), ""]
     schedule = _schedule(options, schedule_of(reader))
@@ -146,14 +146,23 @@ def _schedule(options: argparse.Namespace, old: Schedule) -> Schedule:
     )
 
 
-def _understand(
-    session: Session, options: argparse.Namespace, wants: str, avoids: str, big_news: bool
-):
-    if options.big_news:
-        big_news = options.big_news == "on"
+def _profile(session: Session, options: argparse.Namespace, old: Profile) -> Profile:
+    profile = old
+    if options.wants is not None or options.avoid is not None:
+        wants = old.wants if options.wants is None else options.wants
+        avoids = old.avoids if options.avoid is None else options.avoid
+        profile = _understand(session, wants, avoids)
+    return replace(
+        profile,
+        big_news=options.big_news == "on" if options.big_news else old.big_news,
+        trends=options.trends == "on" if options.trends else old.trends,
+    )
+
+
+def _understand(session: Session, wants: str, avoids: str) -> Profile:
     settings = get_settings()
     llm = LLM(settings.groq_api_key.get_secret_value(), settings.llm_model, max_calls=2)
-    profile = understand(wants, avoids, llm, big_news=big_news)
+    profile = understand(wants, avoids, llm)
     record_usage(session, llm)
     return profile
 
