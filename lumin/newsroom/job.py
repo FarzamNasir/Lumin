@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import numpy as np
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -22,9 +22,9 @@ from lumin.db.models import (
     SourceKind,
     Story,
     StoryStatus,
-    Usage,
 )
 from lumin.db.runs import JobFailed, SessionFactory, finish_run, start_run
+from lumin.db.usage import NEWSROOM, ai_use
 from lumin.llm import LLM, LLMUnavailable, UnusableAnswer
 from lumin.logs import safe_error
 from lumin.newsroom import editor, grouping, scoring, trends
@@ -213,16 +213,7 @@ def add_votes(sessions: SessionFactory, client: httpx.Client, now: datetime) -> 
 def limit_ai(sessions: SessionFactory, llm: LLM, now: datetime) -> None:
     """Leave enough of the daily AI allowance for readers' issues."""
     with sessions() as session:
-        calls, tokens = session.execute(
-            select(
-                func.coalesce(func.sum(Usage.requests), 0),
-                func.coalesce(func.sum(Usage.input_tokens + Usage.output_tokens), 0),
-            ).where(
-                Usage.provider == "groq",
-                Usage.purpose.in_(["grouping", "triage", "summary", "trends", "trend text"]),
-                Usage.occurred_at > now - timedelta(days=1),
-            )
-        ).one()
+        calls, tokens = ai_use(session, now, NEWSROOM)
     allowed = 0 if tokens >= MAX_TOKENS_PER_DAY else MAX_CALLS_PER_DAY - calls
     llm.calls_left = max(0, min(llm.calls_left, allowed))
     log.info("AI calls available for this run: %s", llm.calls_left)
