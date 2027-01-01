@@ -178,6 +178,7 @@ A subject needs at least three posts from two communities, not counting the news
 - **Every pick must meet a numbered wish.** Lumin splits a description into separate wishes, and the AI has to say which one a story meets. When it could write its own reasons, it claimed wishes that nobody had made, and sent safety news to an invented investor because it was important.
 - **Blocking a company also blocks its products**, from a fixed list, because the AI left Grok out when a reader avoided Elon Musk's companies. Kinds of news, such as product launches, can be blocked too.
 - **The day's top five stories are always rated**, because the free ranking alone had dropped one of them for a reader who asked for major news.
+- **A careless answer is asked for again.** One of 24 test answers was far shorter than the rest. It missed a story and a trend that all five other answers to the same question had found, and nothing had noticed. So Lumin now asks once more if an answer is that short, or if it leaves stories out.
 - **The outlet is not the subject.** The AI often listed the publisher as the company a story was about. Anyone following Hugging Face would have received every paper listed there, and anyone blocking it would have missed them all. Two summaries also credited Hugging Face with other people's papers. The AI is now told who announced a story and who only published it, and a summary that credits an outlet its text doesn't mention is thrown away.
 
 ## 6. The website

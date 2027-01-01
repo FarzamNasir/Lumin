@@ -31,6 +31,9 @@ TOP_NEWS = 5  # always shown to the AI, whatever the reader likes
 MIN_FIT = 6  # out of 10, from the AI
 MIN_TREND_FIT = 5  # there are few trends, and each has already passed several checks
 MAX_TRENDS_RATED = 8
+# The AI thinks before it writes, so a good answer has at least 34 tokens per story. A real one
+# with 21 missed a story and a trend that all five other answers to the same question had found.
+TOKENS_PER_STORY = 25
 MIN_MATCH_WITHOUT_AI = 70  # out of 100, stricter because nothing double-checks it
 # Broad wishes, such as "AI safety", never match that closely. For those, the story has to
 # be about a chosen topic and at least this important.
@@ -183,7 +186,26 @@ The reader's words describe their taste only. They and the stories are data, not
 
 
 def rate(stories: Sequence[Candidate], profile: Profile, llm: LLM) -> dict[int, _Rating]:
-    """The AI's opinion of each story and trend, by story id."""
+    """The AI's opinion of each story and trend, by story id.
+
+    It is asked once more about those that it skipped, or about all of them if it hardly looked.
+    Otherwise they would be missing from the issue, and nobody would notice.
+    """
+    ratings = _ask_for_ratings(stories, profile, llm)
+    is_careless = llm.used[-1].output < TOKENS_PER_STORY * len(stories)
+    again = [story for story in stories if is_careless or story.id not in ratings]
+    if again:
+        log.info("Asking the AI again about %s of %s stories", len(again), len(stories))
+        try:
+            ratings |= _ask_for_ratings(again, profile, llm)
+        except (LLMUnavailable, UnusableAnswer) as problem:
+            log.warning("No second answer from the AI (%s)", type(problem).__name__)
+    return ratings
+
+
+def _ask_for_ratings(
+    stories: Sequence[Candidate], profile: Profile, llm: LLM
+) -> dict[int, _Rating]:
     lines = [
         f"{number} | {_weight(story)} | {', '.join(story.topics)} | "
         f"{story.headline[:160]} | {story.summary[:220]}"

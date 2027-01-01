@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from lumin.db.models import Article, Preferences, Section, Source, SourceKind, Story, StoryStatus
-from lumin.llm import LLMUnavailable, UnusableAnswer
+from lumin.llm import LLMUnavailable, Tokens, UnusableAnswer
 from lumin.matching import picker
 from lumin.matching.__main__ import preview
 from lumin.matching.blocking import is_blocked
@@ -61,10 +61,11 @@ def interests(monkeypatch):
 class Rater:
     """An AI that rates each story by its headline. Anything not listed gets `default`."""
 
-    def __init__(self, fits=None, avoided=(), default=8, wish=1, skip=()):
+    def __init__(self, fits=None, avoided=(), default=8, wish=1, skip=(), effort=45):
         self.fits, self.avoided, self.default = fits or {}, avoided, default
         self.wish, self.skip = wish, skip  # one wish for all, or one per headline
-        self.requests = []
+        self.effort = effort  # output tokens per story
+        self.requests, self.used = [], []
 
     def ask(self, purpose, instructions, content, answer, max_output):
         self.requests.append(content)
@@ -82,7 +83,23 @@ class Rater:
                         "fit": self.fits.get(headline, self.default),
                     }
                 )
+        lines = content.split("STORIES:\n")[1].splitlines()
+        self.used.append(Tokens(purpose, 1000, self.effort * len(lines)))
         return answer.model_validate({"ratings": ratings})
+
+
+class InTurn:
+    """An AI that answers the first question like the first of these, and so on."""
+
+    def __init__(self, *answers):
+        self.answers, self.requests, self.used = list(answers), [], []
+
+    def ask(self, purpose, instructions, content, answer, max_output):
+        self.requests.append(content)
+        current = self.answers.pop(0)
+        given = current.ask(purpose, instructions, content, answer, max_output)
+        self.used += current.used
+        return given
 
 
 class Broken:
@@ -670,9 +687,44 @@ def test_an_avoided_story_is_dropped_however_well_it_fits():
     assert len(pick(stories, CHIPS, DAILY, Rater(avoided=["Bad"]))) == 2
 
 
-def test_a_story_the_ai_skipped_is_not_sent():
+# ── Answers that leave something out ────────────────────────────────────────
+
+
+def test_the_ai_is_asked_again_about_a_story_it_skipped():
+    stories = [story(1, "Skipped", importance=60), story(2, "Good")]
+    llm = InTurn(Rater(skip=["Skipped"]), Rater())
+    assert headlines(pick(stories, CHIPS, DAILY, llm)) == ["Skipped", "Good"]
+    assert "Skipped" in llm.requests[1]
+    assert "Good" not in llm.requests[1]
+
+
+def test_a_story_that_the_ai_skips_twice_is_not_sent():
     stories = [story(1, "Skipped", importance=90), story(2, "Good")]
-    assert headlines(pick(stories, CHIPS, DAILY, Rater(skip=["Skipped"]))) == ["Good"]
+    llm = Rater(skip=["Skipped"])
+    assert headlines(pick(stories, CHIPS, DAILY, llm)) == ["Good"]
+    assert len(llm.requests) == 2
+
+
+def test_an_answer_that_is_far_too_short_is_asked_for_again():
+    """A real one had 21 tokens per story, and missed what other answers to it had found."""
+    stories = [story(1, "Good"), story(2, "Poor")]
+    careless = Rater({"Good": 2, "Poor": 9}, effort=21)
+    llm = InTurn(careless, Rater({"Good": 9, "Poor": 2}))
+    assert headlines(pick(stories, CHIPS, DAILY, llm)) == ["Good"]
+
+
+def test_a_complete_answer_is_not_asked_for_again():
+    llm = Rater(effort=34)  # the shortest one that was fine
+    pick([story(1), story(2)], CHIPS, DAILY, llm, [trend(3)])
+    assert len(llm.requests) == 1
+
+
+@pytest.mark.parametrize("problem", [LLMUnavailable("limit"), UnusableAnswer("bad JSON")])
+def test_half_an_answer_is_better_than_none(problem):
+    stories = [story(1, "Skipped"), story(2, "Good")]
+    llm = InTurn(Rater(skip=["Skipped"]), Broken(problem))
+    picks = pick(stories, CHIPS, DAILY, llm, must_use_ai=True)
+    assert headlines(picks) == ["Good"]
 
 
 # ── Without the AI ──────────────────────────────────────────────────────────

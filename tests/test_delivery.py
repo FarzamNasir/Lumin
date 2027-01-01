@@ -135,7 +135,7 @@ class FakeAI:
     def ask(self, purpose, instructions, content, answer, max_output):
         if self.down:
             raise LLMUnavailable("down")
-        self.used.append(Tokens(purpose, 1000, 200))
+        self.used.append(Tokens(purpose, 1000, 900))
         if purpose == "profile":
             names = ("wishes", "interests", "topics", "companies", "news_types", "avoided")
             nothing = dict.fromkeys(names, []) | {"technical": "unspecified"}
