@@ -98,7 +98,8 @@ class AI:
         self.poor = ()
 
     def __call__(self):
-        return SimpleNamespace(ask=self.ask, used=[SimpleNamespace(purpose="", input=9, output=1)])
+        used = [SimpleNamespace(purpose="", input=9, output=900)]
+        return SimpleNamespace(ask=self.ask, used=used)
 
     def ask(self, purpose, instructions, content, answer, max_output):
         self.asked.append(purpose)
